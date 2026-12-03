@@ -27,16 +27,20 @@ function fmtBR(v) {
   return n.toFixed(1);
 }
 
+const KINDS = ["air", "ground", "event"];
+
 function sanitizeEntry(e) {
   if (!e || typeof e !== "object") return null;
-  const br = fmtBR(e.br);
-  if (!br) return null;
+  const kind = KINDS.includes(e.kind) ? e.kind : "air";
+  // イベントには BR の概念がない。空/陸に戻したときのために、正しい BR が入っていれば残しておく
+  const br = kind === "event" ? fmtBR(e.br) || "" : fmtBR(e.br);
+  if (br === null) return null;
   const id = String(e.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
   if (!id) return null;
   const games = int(e.games, 1, LIMITS.maxGames, 2);
   return {
     id,
-    kind: e.kind === "ground" ? "ground" : "air",
+    kind,
     br,
     slots: int(e.slots, 0, LIMITS.maxSlots, 0),
     games,
@@ -65,4 +69,4 @@ function sanitizeState(s) {
   };
 }
 
-module.exports = { LIMITS, defaultState, defaultSettings, sanitizeState, fmtBR };
+module.exports = { LIMITS, KINDS, defaultState, defaultSettings, sanitizeState, fmtBR };

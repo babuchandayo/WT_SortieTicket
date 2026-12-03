@@ -9,6 +9,7 @@
   :root {
     --air: #1687f2;
     --ground: #ff6a00;
+    --event: #8a4dff;
     --gauge: #ffd23c;
     --skew: -20deg;
     --h: 92px;          /* プレートの高さ */
@@ -43,6 +44,9 @@
   }
   .air .plate { background: var(--air); }
   .ground .plate { background: var(--ground); }
+  .event .plate { background: var(--event); }
+  /* イベントは BR の代わりに「イベント」と出す（和文なので少し小さく） */
+  .event .br { font-family: "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif; font-weight: 900; font-size: 46px; align-self: center; }
   .label {
     transform: skewX(calc(var(--skew) * -1));
     font-family: var(--font-num);
@@ -150,10 +154,12 @@
 
   function update(el, e, isFirst) {
     el.classList.toggle("air", e.kind === "air");
-    el.classList.toggle("ground", e.kind !== "air");
+    el.classList.toggle("ground", e.kind === "ground");
+    el.classList.toggle("event", e.kind === "event");
     el.classList.toggle("first", isFirst);
     var br = el.querySelector(".br"), sl = el.querySelector(".slots");
-    if (br.textContent !== e.br) br.textContent = e.br;
+    var brText = e.kind === "event" ? "イベント" : e.br;
+    if (br.textContent !== brText) br.textContent = brText;
     var s = String(e.slots);
     if (sl.textContent !== s) {
       var had = sl.textContent !== "";

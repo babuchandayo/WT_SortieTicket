@@ -7,7 +7,7 @@
 <style>
   :root {
     --bg: #15181d; --panel: #1e232a; --line: #2e353f; --text: #e8ecf1; --muted: #8b95a3;
-    --air: #1687f2; --ground: #ff6a00; --gauge: #ffd23c; --ok: #35c46a; --ng: #e5484d;
+    --air: #1687f2; --ground: #ff6a00; --event: #8a4dff; --gauge: #ffd23c; --ok: #35c46a; --ng: #e5484d;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
@@ -48,7 +48,7 @@
   .now-title { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
   .chip { display: inline-block; padding: 2px 10px; border-radius: 4px; font-weight: 700; color: #fff; transform: skewX(-12deg); }
   .chip > span { display: inline-block; transform: skewX(12deg); }
-  .chip.air { background: var(--air); } .chip.ground { background: var(--ground); }
+  .chip.air { background: var(--air); } .chip.ground { background: var(--ground); } .chip.event { background: var(--event); }
   .big { font-size: 17px; font-weight: 700; padding: 12px 14px; }
   .big.live { background: #5a4a10; border-color: var(--gauge); color: var(--gauge); }
   .pips { display: inline-flex; gap: 4px; vertical-align: middle; }
@@ -62,6 +62,7 @@
   .seg-toggle button { border: 0; border-radius: 0; padding: 6px 14px; background: #20262e; }
   .seg-toggle button.on.air { background: var(--air); }
   .seg-toggle button.on.ground { background: var(--ground); }
+  .seg-toggle button.on.event { background: var(--event); }
   .stepper { display: inline-flex; align-items: center; gap: 4px; }
   .stepper button { width: 30px; padding: 4px 0; }
   .add-memo { flex: 1 1 160px; min-width: 120px; width: auto; }
@@ -81,6 +82,9 @@
   ol#queue li.first { border-color: var(--gauge); }
   .kind-btn { width: 28px; height: 28px; padding: 0; font-weight: 700; color: #fff; }
   .kind-btn.air { background: var(--air); border-color: var(--air); } .kind-btn.ground { background: var(--ground); border-color: var(--ground); }
+  .kind-btn.event { background: var(--event); border-color: var(--event); font-size: 12px; }
+  .br-event { width: 64px; text-align: center; font-weight: 700; font-size: 13px; color: #cdb8ff; }
+  .br-in:disabled { opacity: .35; }
   .br-in { width: 64px; text-align: center; font-weight: 700; font-size: 16px; }
   .cells { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .cell { display: inline-flex; align-items: center; gap: 4px; }
@@ -225,7 +229,7 @@
     <h2>追加</h2>
     <div class="row">
       <div class="seg-toggle" role="group" aria-label="種別">
-        <button id="kAir" class="air">空</button><button id="kGround" class="ground">陸</button>
+        <button id="kAir" class="air">空</button><button id="kGround" class="ground">陸</button><button id="kEvent" class="event">イベント</button>
       </div>
       <input id="brIn" class="br-in" placeholder="BR" aria-label="BR" inputmode="decimal">
       <span class="cell"><span class="lab">残参加枠</span><span class="stepper"><button data-st="slots:-1">−</button><output id="nSlots"></output><button data-st="slots:1">＋</button></span></span>
@@ -542,7 +546,10 @@
     var h = ""; for (var i = 0; i < e.games; i++) h += '<i class="' + (i < e.played ? "used" : "") + (i === e.played && isFirst ? " live" : "") + '"></i>';
     return '<span class="pips">' + h + "</span>";
   }
-  function kindName(k) { return k === "air" ? "空" : "陸"; }
+  function kindName(k) { return k === "air" ? "空" : k === "ground" ? "陸" : "イベント"; }
+  function kindShort(k) { return k === "event" ? "イベ" : kindName(k); }
+  // 区分の見出し（イベントには BR がないので「イベント」だけ）
+  function entryLabel(e, sep) { return e.kind === "event" ? "イベント" : kindName(e.kind) + sep + e.br; }
 
   function drawAll() { draw(); drawSettings(); showPreview(); }
 
@@ -553,7 +560,7 @@
     } else {
       var left = e.games - e.played;
       nc.innerHTML = '<h2>進行（先頭の区分）</h2>' +
-        '<div class="now-title"><span class="chip ' + e.kind + '"><span>' + kindName(e.kind) + " " + esc(e.br) + "</span></span>" +
+        '<div class="now-title"><span class="chip ' + e.kind + '"><span>' + esc(entryLabel(e, " ")) + "</span></span>" +
         '<span>残参加枠 ' + e.slots + '</span><span class="grow"></span>' + pips(e, true) + '<span class="muted">残り' + left + "試合</span></div>" +
         '<div class="row">' +
         '<button class="big grow live" id="advBtn">' +
@@ -574,8 +581,8 @@
     }
     ol.innerHTML = state.queue.map(function (e, i) {
       return '<li class="' + (i === 0 ? "first" : "") + '" data-id="' + e.id + '">' +
-        '<button class="kind-btn ' + e.kind + '" data-act="kind" title="空/陸を切り替え">' + kindName(e.kind) + "</button>" +
-        '<input class="br-in" data-act="br" value="' + esc(e.br) + '" aria-label="BR">' +
+        '<button class="kind-btn ' + e.kind + '" data-act="kind" title="空/陸/イベントを切り替え">' + kindShort(e.kind) + "</button>" +
+        (e.kind === "event" ? '<span class="br-event">イベント</span>' : '<input class="br-in" data-act="br" value="' + esc(e.br) + '" aria-label="BR">') +
         '<div class="cells">' +
         '<span class="cell"><span class="lab">残参加枠</span><span class="stepper"><button data-act="slots:-1">−</button><output>' + e.slots + '</output><button data-act="slots:1">＋</button></span></span>' +
         '<span class="cell"><span class="lab">試合</span><span class="stepper"><button data-act="games:-1">−</button><output>' + (e.games - e.played) + "/" + e.games + '</output><button data-act="games:1">＋</button></span></span>' +
@@ -613,6 +620,10 @@
   function drawDraft() {
     $("kAir").classList.toggle("on", draft.kind === "air");
     $("kGround").classList.toggle("on", draft.kind === "ground");
+    $("kEvent").classList.toggle("on", draft.kind === "event");
+    var isEv = draft.kind === "event";
+    $("brIn").disabled = isEv;
+    $("brIn").placeholder = isEv ? "BRなし" : "BR";
     $("nSlots").textContent = draft.slots; $("nGames").textContent = draft.games;
     saveLocal("sortie-draft", draft);
   }
@@ -621,10 +632,24 @@
   $("queue").addEventListener("click", function (ev) {
     var b = ev.target.closest("button[data-act]"); if (!b) return;
     var id = b.closest("li").dataset.id, act = b.dataset.act;
+    // 空 → 陸 → イベント → 空 の順に切り替え。イベントから空に戻すとき BR が無ければ聞く
+    var newBr = null;
+    if (act === "kind") {
+      var cur = state.queue[find(id)];
+      if (cur && cur.kind === "event" && !fmtBR(cur.br)) {
+        var ans = prompt("BRを入れてください（空に戻します）", "");
+        if (ans == null) return;
+        newBr = fmtBR(ans);
+        if (!newBr) { toast("BRの値が正しくありません"); return; }
+      }
+    }
     commit(function (s) {
       var i = find(id); if (i < 0) return;
       var e = s.queue[i];
-      if (act === "kind") e.kind = e.kind === "air" ? "ground" : "air";
+      if (act === "kind") {
+        e.kind = e.kind === "air" ? "ground" : e.kind === "ground" ? "event" : "air";
+        if (newBr) e.br = newBr;
+      }
       if (act === "up" || act === "down") movedId = id;
       if (act === "up" && i > 0) { s.queue.splice(i, 1); s.queue.splice(i - 1, 0, e); e.live = false; s.queue[i].live = false; }
       else if (act === "down" && i < s.queue.length - 1) { s.queue.splice(i, 1); s.queue.splice(i + 1, 0, e); e.live = false; s.queue[i].live = false; }
@@ -649,6 +674,7 @@
 
   $("kAir").onclick = function () { draft.kind = "air"; drawDraft(); };
   $("kGround").onclick = function () { draft.kind = "ground"; drawDraft(); };
+  $("kEvent").onclick = function () { draft.kind = "event"; drawDraft(); };
   document.querySelectorAll("[data-st]").forEach(function (b) {
     b.onclick = function () {
       var p = b.dataset.st.split(":");
@@ -668,8 +694,8 @@
   $("tLegend").onclick = function () { commit(function (s) { s.settings.showLegend = !s.settings.showLegend; }); };
 
   function addFromForm() {
-    var br = fmtBR($("brIn").value);
-    if (!br) { toast("BRを入れてください"); $("brIn").focus(); return; }
+    var br = draft.kind === "event" ? "" : fmtBR($("brIn").value);
+    if (br === null) { toast("BRを入れてください"); $("brIn").focus(); return; }
     var memo = $("memoIn").value.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 60);
     commit(function (s) { s.queue.push(newEntry(draft.kind, br, draft.slots, draft.games, memo)); });
     $("brIn").value = ""; $("memoIn").value = "";
@@ -687,7 +713,7 @@
     p.then(function () { toast(label + "をコピーしました"); }, function () { prompt("コピーしてください", text); });
   }
   $("copyText").onclick = function () {
-    copy(state.queue.map(function (e) { return kindName(e.kind) + e.br + "@" + e.slots; }).join(" -> "), "テキスト");
+    copy(state.queue.map(function (e) { return entryLabel(e, "") + "@" + e.slots; }).join(" -> "), "テキスト");
   };
   var overlayUrl = location.origin + "/";
   $("ovUrl").textContent = overlayUrl;

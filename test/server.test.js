@@ -47,6 +47,22 @@ test("sanitizeState は不正な値を補正する", () => {
   assert.deepStrictEqual(s.settings, { showLegend: false, defaultGames: 9, defaultSlots: 3 });
 });
 
+test("sanitizeState: イベント区分は BR なしで通り、正しい BR だけ残す", () => {
+  const s = sanitizeState({
+    queue: [
+      { id: "e1", kind: "event", br: "", slots: 2, games: 2, memo: "大会" },
+      { id: "e2", kind: "event", br: "abc", slots: 1, games: 1 },
+      { id: "e3", kind: "event", br: "8", slots: 0, games: 3 },
+      { id: "g1", kind: "ground", br: "" },
+    ],
+  });
+  assert.deepStrictEqual(s.queue, [
+    { id: "e1", kind: "event", br: "", slots: 2, games: 2, played: 0, live: false, memo: "大会" },
+    { id: "e2", kind: "event", br: "", slots: 1, games: 1, played: 0, live: false, memo: "" },
+    { id: "e3", kind: "event", br: "8.0", slots: 0, games: 3, played: 0, live: false, memo: "" },
+  ]);
+});
+
 test("サーバー: 状態の更新・配信・保存", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sortie-"));
   const srv = createServer({ port: PORT, dataDir: dir });

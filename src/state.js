@@ -27,18 +27,29 @@ function fmtBR(v) {
   return n.toFixed(1);
 }
 
-const KINDS = ["air", "ground", "event"];
+const KINDS = ["air", "ground", "event", "wot"];
+// World of Tanks は BR の代わりに Tier（I〜XI）
+const MAX_TIER = 11;
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
+function tierRoman(t) { return ROMAN[t] || ""; }
+function fmtTier(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= MAX_TIER ? n : null;
+}
 
 function sanitizeEntry(e) {
   if (!e || typeof e !== "object") return null;
   const kind = KINDS.includes(e.kind) ? e.kind : "air";
   // イベントには BR の概念がない。空/陸に戻したときのために、正しい BR が入っていれば残しておく
-  const br = kind === "event" ? fmtBR(e.br) || "" : fmtBR(e.br);
+  // WoT も BR は使わない（Tier を使う）。空/陸に戻したときのために正しい BR は残す
+  const br = kind === "event" || kind === "wot" ? fmtBR(e.br) || "" : fmtBR(e.br);
   if (br === null) return null;
+  // Tier は WoT のとき必須（不正なら X）。他の区分でも正しい値なら残す
+  const tier = fmtTier(e.tier) || (kind === "wot" ? 10 : null);
   const id = String(e.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
   if (!id) return null;
   const games = int(e.games, 1, LIMITS.maxGames, 2);
-  return {
+  const out = {
     id,
     kind,
     br,
@@ -48,6 +59,8 @@ function sanitizeEntry(e) {
     live: e.live === true,
     memo: typeof e.memo === "string" ? e.memo.replace(/[\u0000-\u001f]/g, "").trim().slice(0, 60) : "",
   };
+  if (tier) out.tier = tier;
+  return out;
 }
 
 function sanitizeState(s) {
@@ -69,4 +82,4 @@ function sanitizeState(s) {
   };
 }
 
-module.exports = { LIMITS, KINDS, defaultState, defaultSettings, sanitizeState, fmtBR };
+module.exports = { LIMITS, KINDS, MAX_TIER, defaultState, defaultSettings, sanitizeState, fmtBR, fmtTier, tierRoman };

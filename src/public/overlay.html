@@ -10,6 +10,7 @@
     --air: #1687f2;
     --ground: #ff6a00;
     --event: #8a4dff;
+    --wot: #5f7d2b;
     --gauge: #ffd23c;
     --skew: -20deg;
     --h: 92px;          /* プレートの高さ */
@@ -48,6 +49,9 @@
   /* イベントは BR の代わりに「イベント」と出す（和文なので少し小さく） */
   .event .br { font-family: "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif; font-weight: 900; font-size: 40px; align-self: center; }
   .event .label { gap: 10px; }
+  .wot .plate { background: var(--wot); }
+  /* WoT は BR の代わりに「Tier + ローマ数字」 */
+  .tier-w { font-size: 34px; letter-spacing: 1px; margin-right: 6px; opacity: .95; }
   .label {
     transform: skewX(calc(var(--skew) * -1));
     font-family: var(--font-num);
@@ -138,6 +142,7 @@
   if (q.get("scale")) document.documentElement.style.setProperty("--scale", q.get("scale"));
 
   var row = document.getElementById("row");
+  var ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI"];
   var legend = document.getElementById("legend");
   var els = {};          // id -> element
   var busy = false, pending = null;
@@ -159,8 +164,14 @@
     el.classList.toggle("event", e.kind === "event");
     el.classList.toggle("first", isFirst);
     var br = el.querySelector(".br"), sl = el.querySelector(".slots");
-    var brText = e.kind === "event" ? "イベント" : e.br;
-    if (br.textContent !== brText) br.textContent = brText;
+    el.classList.toggle("wot", e.kind === "wot");
+    if (e.kind === "wot") {
+      var tierHtml = '<span class="tier-w">Tier</span>' + (ROMAN[e.tier] || "");
+      if (br.innerHTML !== tierHtml) br.innerHTML = tierHtml;
+    } else {
+      var brText = e.kind === "event" ? "イベント" : e.br;
+      if (br.textContent !== brText || br.children.length) br.textContent = brText;
+    }
     var s = String(e.slots);
     if (sl.textContent !== s) {
       var had = sl.textContent !== "";

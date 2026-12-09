@@ -63,6 +63,27 @@ test("sanitizeState: イベント区分は BR なしで通り、正しい BR だ
   ]);
 });
 
+test("sanitizeState: WoT 区分は Tier（1〜XI）で通り、BR は不要", () => {
+  const s = sanitizeState({
+    queue: [
+      { id: "w1", kind: "wot", br: "", tier: 10, slots: 2, games: 2 },
+      { id: "w2", kind: "wot", tier: 11, slots: 1, games: 1 },
+      { id: "w3", kind: "wot", tier: 12, br: "6.7" },
+      { id: "w4", kind: "wot", tier: "abc" },
+      { id: "a1", kind: "air", br: "8", tier: 8 },
+      { id: "a2", kind: "air", br: "8", tier: 0 },
+    ],
+  });
+  assert.deepStrictEqual(s.queue, [
+    { id: "w1", kind: "wot", br: "", slots: 2, games: 2, played: 0, live: false, memo: "", tier: 10 },
+    { id: "w2", kind: "wot", br: "", slots: 1, games: 1, played: 0, live: false, memo: "", tier: 11 },
+    { id: "w3", kind: "wot", br: "6.7", slots: 0, games: 2, played: 0, live: false, memo: "", tier: 10 },
+    { id: "w4", kind: "wot", br: "", slots: 0, games: 2, played: 0, live: false, memo: "", tier: 10 },
+    { id: "a1", kind: "air", br: "8.0", slots: 0, games: 2, played: 0, live: false, memo: "", tier: 8 },
+    { id: "a2", kind: "air", br: "8.0", slots: 0, games: 2, played: 0, live: false, memo: "" },
+  ]);
+});
+
 test("サーバー: 状態の更新・配信・保存", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sortie-"));
   const srv = createServer({ port: PORT, dataDir: dir });

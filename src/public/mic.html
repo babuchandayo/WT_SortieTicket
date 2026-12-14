@@ -124,7 +124,7 @@
     else if (settings.on && want && !running) startRec();
     // 表示する言語が増えたら、その言語の翻訳を準備する（ダウンロードが要る言語はボタンを押したときに準備する）
     if (before) settings.langs.forEach(function (l) { if (!engines[l]) prepare(l, false); });
-    drawStatus();
+    drawStatus(); drawEngines();
   });
   es.addEventListener("open", function () { $("conn").textContent = "アプリと接続中"; sendStatus(true); });
   es.onerror = function () { $("conn").textContent = "アプリと通信できません（SortieTicket を起動してください）"; };

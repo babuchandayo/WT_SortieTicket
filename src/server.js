@@ -28,6 +28,7 @@
 //   GET  /api/caption             … 翻訳字幕の設定
 //   PUT  /api/caption             … 翻訳字幕の設定の更新（操作画面から）
 //   POST /api/caption/line        … 字幕1行（マイクページ、または操作画面のテスト表示から）
+//   PUT  /api/caption/key         … AI 補正（Gemini）の API キーの保存（キーそのものは配信しない）
 //   POST /api/caption/mic         … マイクページの状態（聞き取り中か・翻訳の準備状況。数秒ごとに届く）
 const http = require("http");
 const fs = require("fs");
@@ -39,6 +40,7 @@ const { sanitizeCounter, sanitizeCounterSettings, defaultCounter, applyAction } 
 const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PROMO_LIMITS } = require("./promo");
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
 const { sanitizeCaption, defaultCaption, sanitizeCaptionSettings, sanitizeLine, sanitizeMicStatus } = require("./caption");
+const { refineWithGemini } = require("./refine");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -104,6 +106,15 @@ function createServer(opts) {
   if (captionFile) {
     try { caption = sanitizeCaption(JSON.parse(fs.readFileSync(captionFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  // AI 補正の API キー（設定とは別のファイル。SSE で配る設定には含めない）
+  const keyFile = opts.dataDir ? path.join(opts.dataDir, "caption-key.json") : null;
+  let geminiKey = "";
+  if (keyFile) {
+    try { const k = JSON.parse(fs.readFileSync(keyFile, "utf8")).gemini; if (typeof k === "string") geminiKey = k; } catch (e) { /* 未設定 */ }
+  }
+  const refineImpl = opts.refineImpl || refineWithGemini;
+  let refineStatus = null;   // { ok, error, ms, at }（直近の AI 補正の結果）
+  const recentSources = [];  // 直前に確定した文（AI に文脈として渡す）
   let lineSeq = 0;
   let micStatus = null;   // { listening, error, engines }（保存はしない）
   const micClients = new Set();
@@ -143,7 +154,27 @@ function createServer(opts) {
   function promoPayload() { return JSON.stringify({ rev: prev, promo }); }
   function subsPayload() { return JSON.stringify({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()), now: Date.now() }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
-  function captionPayload() { return JSON.stringify({ rev: caprev, caption }); }
+  function captionPayload() { return JSON.stringify({ rev: caprev, caption, keySet: !!geminiKey, refine: refineStatus }); }
+  // 言い終わった文を AI で補正して、同じ id の字幕として配り直す（失敗したら Chrome の訳のまま）
+  function refineLine(line) {
+    const st = caption.settings;
+    const context = recentSources.slice();
+    recentSources.push(line.source); if (recentSources.length > 3) recentSources.shift();
+    if (!st.refine || !geminiKey || !line.source || !st.langs.length) return;
+    const t0 = Date.now();
+    Promise.resolve()
+      .then(() => refineImpl({ key: geminiKey, model: st.refineModel, source: line.source, langs: st.langs, context, notes: st.refineNotes }))
+      .then((r) => {
+        const fixed = sanitizeLine({ id: line.id, final: true, source: r.source, tr: r.tr });
+        if (!fixed || !caption.settings.on) return;
+        fixed.refined = true; fixed.seq = ++lineSeq; fixed.at = Date.now();
+        sendAll("caption-line", JSON.stringify(fixed));
+        refineStatus = { ok: true, error: "", ms: Date.now() - t0, at: Date.now() };
+      }, (e) => {
+        refineStatus = { ok: false, error: String(e && e.message || e).slice(0, 200), ms: Date.now() - t0, at: Date.now() };
+      })
+      .then(() => sendAll("caption", captionPayload()));
+  }
   // connected = マイクページが開いている（/events?mic につながっている）
   function micPayload() { return JSON.stringify({ connected: micClients.size > 0, mic: micClients.size ? micStatus : null }); }
   function sendAll(event, data) {
@@ -438,7 +469,22 @@ function createServer(opts) {
         if (!caption.settings.on) return send(res, 409, "off");
         line.seq = ++lineSeq; line.at = Date.now();
         sendAll("caption-line", JSON.stringify(line));
+        if (line.final) refineLine(line);
         send(res, 200, JSON.stringify({ seq: line.seq }), "application/json");
+      });
+    }
+    if (p === "/api/caption/key") {
+      if (req.method !== "PUT") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const k = j && typeof j.key === "string" ? j.key.trim() : null;
+        if (k === null || k.length > 200 || /[\s"'<>]/.test(k)) return send(res, 400, "bad request");
+        geminiKey = k;
+        if (keyFile) {
+          try { if (k) writeNow(keyFile, { gemini: k }); else fs.rmSync(keyFile, { force: true }); } catch (e) { return send(res, 500, "save failed"); }
+        }
+        refineStatus = null; caprev++;
+        sendAll("caption", captionPayload());
+        send(res, 200, JSON.stringify({ keySet: !!geminiKey }), "application/json");
       });
     }
     if (p === "/api/caption/mic") {

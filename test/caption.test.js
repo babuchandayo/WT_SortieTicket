@@ -123,3 +123,84 @@ test("翻訳字幕: 設定の保存・字幕の配信・オフ時の拒否・マ
   assert.deepStrictEqual(s2.caption.settings.langs, ["ru"]);
   await srv2.close();
 });
+
+test("AI 補正: キーは配信に含めず保存し、確定した文だけ補正して同じ id で配り直す", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sortie-cap2-"));
+  const calls = [];
+  let fail = false;
+  const refineImpl = async (a) => {
+    calls.push(a);
+    if (fail) throw new Error("Gemini の無料枠の回数制限に達しました");
+    return { source: a.source.replace("走行", "装甲"), tr: { en: "The T20 has great armor.", ru: "У T20 отличная броня." } };
+  };
+  const srv = createServer({ port: PORT, dataDir: dir, refineImpl });
+  await srv.listen();
+  t.after(() => srv.close());
+  const got = [];
+  const viewer = await readSSE("", (ev, d) => got.push([ev, d]));
+  t.after(() => viewer.destroy());
+
+  // キー未設定なら補正しない
+  await json("PUT", "/api/caption", { settings: { refine: true, langs: ["en", "ru"] } });
+  await json("POST", "/api/caption/line", { id: "a", final: true, source: "T20の走行の厚さ" });
+  await wait(100);
+  assert.strictEqual(calls.length, 0);
+
+  assert.strictEqual((await json("PUT", "/api/caption/key", { key: "bad key" })).status, 400);
+  assert.strictEqual((await json("PUT", "/api/caption/key", { key: "AIzaTEST" }, { Origin: "https://example.com" })).status, 403);
+  assert.strictEqual((await json("PUT", "/api/caption/key", { key: "AIzaTEST" })).status, 200);
+  const pub = await (await fetch(base + "/api/caption")).text();
+  assert.ok(!pub.includes("AIzaTEST"));
+  assert.strictEqual(JSON.parse(pub).keySet, true);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dir, "caption-key.json"), "utf8")).gemini, "AIzaTEST");
+
+  // 途中経過は補正しない・確定は補正する
+  got.length = 0;
+  await json("POST", "/api/caption/line", { id: "b", final: false, source: "T20の" });
+  await json("POST", "/api/caption/line", { id: "b", final: true, source: "T20の走行の厚さ", tr: { en: "running" } });
+  await wait(150);
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].key, "AIzaTEST");
+  assert.deepStrictEqual(calls[0].langs, ["en", "ru"]);
+  assert.deepStrictEqual(calls[0].context, ["T20の走行の厚さ"]);   // 直前の文が文脈として渡る
+  const lines = got.filter(([ev]) => ev === "caption-line").map(([, d]) => d);
+  assert.strictEqual(lines.length, 3);
+  assert.strictEqual(lines[2].id, "b");
+  assert.strictEqual(lines[2].refined, true);
+  assert.strictEqual(lines[2].source, "T20の装甲の厚さ");
+  assert.strictEqual(lines[2].tr.ru, "У T20 отличная броня.");
+  assert.ok(got.some(([ev, d]) => ev === "caption" && d.refine && d.refine.ok === true));
+
+  // 失敗したらエラーを知らせ、補正した字幕は出さない
+  fail = true; got.length = 0;
+  await json("POST", "/api/caption/line", { id: "c", final: true, source: "x" });
+  await wait(150);
+  assert.strictEqual(got.filter(([ev]) => ev === "caption-line").length, 1);
+  assert.ok(got.some(([ev, d]) => ev === "caption" && d.refine && d.refine.ok === false && /回数制限/.test(d.refine.error)));
+
+  // キーの削除
+  assert.strictEqual((await json("PUT", "/api/caption/key", { key: "" })).status, 200);
+  assert.ok(!fs.existsSync(path.join(dir, "caption-key.json")));
+});
+
+test("refineWithGemini: リクエストの形と返答の読み取り・エラーの日本語化", async () => {
+  const { refineWithGemini } = require("../src/refine");
+  let req = null;
+  const ok = async (url, init) => {
+    req = { url, init, body: JSON.parse(init.body) };
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ ja: "装甲です。", en: "Armor.", zh: "" }) }] } }] }), { status: 200 });
+  };
+  const r = await refineWithGemini({ key: "K", model: "gemini-x", source: "走行です", langs: ["en", "zh"], context: ["前の文"], notes: "メモ", fetchImpl: ok });
+  assert.deepStrictEqual(r, { source: "装甲です。", tr: { en: "Armor." } });
+  assert.match(req.url, /models\/gemini-x:generateContent$/);
+  assert.strictEqual(req.init.headers["x-goog-api-key"], "K");
+  assert.deepStrictEqual(req.body.generationConfig.responseSchema.required, ["ja", "en", "zh"]);
+  assert.match(req.body.contents[0].parts[0].text, /前の文[\s\S]*走行です/);
+  assert.match(req.body.systemInstruction.parts[0].text, /メモ/);
+
+  const err = (status, message) => async () => new Response(JSON.stringify({ error: { message } }), { status });
+  await assert.rejects(refineWithGemini({ key: "K", model: "m", source: "a", langs: ["en"], fetchImpl: err(429, "quota") }), /回数制限/);
+  await assert.rejects(refineWithGemini({ key: "K", model: "m", source: "a", langs: ["en"], fetchImpl: err(400, "API key not valid") }), /API キーが正しくありません/);
+  await assert.rejects(refineWithGemini({ key: "K", model: "m", source: "a", langs: ["en"], fetchImpl: err(404, "not found") }), /モデル名/);
+  await assert.rejects(refineWithGemini({ key: "K", model: "m", source: "a", langs: ["en"], fetchImpl: async () => { throw new TypeError("fetch failed"); } }), /接続できません/);
+});

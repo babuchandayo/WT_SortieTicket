@@ -529,6 +529,24 @@
     </section>
 
     <section>
+      <h2>AI 補正（Google Gemini の無料枠）</h2>
+      <div class="row">
+        <button class="toggle" id="kRefine"></button>
+        <span class="grow muted" id="kRefineSt"></span>
+      </div>
+      <div class="ed-grid" style="margin-top:10px">
+        <span class="lab2">API キー</span>
+        <div class="row"><input type="password" id="kKey" class="grow" autocomplete="off" placeholder="AIza…（入力して保存）"><button id="kKeySave" class="primary">保存</button><button id="kKeyDel">削除</button></div>
+        <span class="lab2">用語メモ</span>
+        <textarea id="kNotes" rows="3" maxlength="2000" placeholder="例: 「ばぶ」は配信者の名前なので訳さない／IS-2 はそのまま" style="font:inherit;color:var(--text);background:#12151a;border:1px solid #3a4350;border-radius:7px;padding:6px 8px;resize:vertical"></textarea>
+        <span class="lab2">モデル</span>
+        <div class="row"><input id="kModel" style="width:220px"><span class="muted">通常は変更不要</span></div>
+      </div>
+      <p class="muted" style="margin:8px 0 0">言い終わった文を Gemini に送り、聞き間違い（例: 走行→装甲）を直してから 4 言語に訳し直します。先に Chrome の訳がすぐ出て、AI の訳が届くと差し替わります（失敗したときは Chrome の訳のまま）。
+        API キーは <a href="https://aistudio.google.com/apikey" target="_blank" style="color:#7fb2ff">Google AI Studio</a> で無料で発行できます。無料枠で送った文は Google のサービス改善に使われます。回数制限を超えると、しばらく Chrome の訳だけになります。キーはこの PC の設定フォルダ（caption-key.json）に保存されます。</p>
+    </section>
+
+    <section>
       <h2>プレビュー（配信に映る見た目）</h2>
       <div class="kpreview-wrap" id="kpvWrap"><iframe id="kpreview" src="/caption?preview" title="翻訳字幕のプレビュー"></iframe></div>
     </section>
@@ -1815,13 +1833,14 @@
   document.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.subsIn) setTimeout(drawSubsBox, 0); });
 
   // ==== 翻訳字幕 ====
+  var captionKeySet = false, refineSt = null;
   var caption = null, micInfo = { connected: false, mic: null };
   var K_LANGS = ["en", "ru", "zh", "ko"];
   var K_NAME = { en: "英語", ru: "ロシア語", zh: "中国語", ko: "韓国語" };
   var K_ENG = { ready: "準備完了", pivot: "準備完了（英語経由）", downloading: "準備中…", unavailable: "使えません", unsupported: "このブラウザでは不可", error: "エラー", idle: "未準備", needclick: "マイクページで「ダウンロード」を押してください" };
   es.addEventListener("caption", function (ev) {
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
-    caption = d.caption; drawCaption();
+    caption = d.caption; captionKeySet = !!d.keySet; refineSt = d.refine || null; drawCaption();
   });
   es.addEventListener("caption-line", function (ev) {
     var l; try { l = JSON.parse(ev.data); } catch (e) { return; }
@@ -1870,9 +1889,32 @@
     $("kHold").textContent = st.holdSec + "秒";
     document.querySelectorAll("#kAlign [data-kalign]").forEach(function (b) { b.classList.toggle("on", b.dataset.kalign === st.align); });
     try { $("kpreview").contentWindow.postMessage({ type: "caption-settings", settings: st }, location.origin); } catch (e) {}
+    $("kRefine").classList.toggle("on", st.refine); $("kRefine").textContent = "AI 補正: " + (st.refine ? "オン" : "オフ");
+    var rs = !captionKeySet ? "API キーが未設定です" : !st.refine ? "API キー: 設定済み" :
+      !refineSt ? "API キー: 設定済み（まだ補正していません）" :
+      refineSt.ok ? "✓ 直近の補正: " + (refineSt.ms / 1000).toFixed(1) + " 秒" : "✕ " + refineSt.error;
+    $("kRefineSt").textContent = rs;
+    $("kRefineSt").style.color = st.refine && refineSt && !refineSt.ok ? "var(--ng)" : "";
+    $("kKey").placeholder = captionKeySet ? "設定済み（変更するときは入力して保存）" : "AIza…（入力して保存）";
+    if (document.activeElement !== $("kNotes")) $("kNotes").value = st.refineNotes;
+    if (document.activeElement !== $("kModel")) $("kModel").value = st.refineModel;
     drawMic();
   }
   $("kOn").onclick = function () { kCommit(function (st) { st.on = !st.on; }); };
+  $("kRefine").onclick = function () {
+    if (!captionKeySet && caption && !caption.settings.refine) { toast("先に API キーを保存してください"); $("kKey").focus(); return; }
+    kCommit(function (st) { st.refine = !st.refine; });
+  };
+  function saveKey(k) {
+    return fetch("/api/caption/key", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key: k }) })
+      .then(function (r) { if (!r.ok) throw new Error(r.status); toast(k ? "API キーを保存しました" : "API キーを削除しました"); $("kKey").value = ""; })
+      .catch(function () { toast("API キーを保存できませんでした（空白などが入っていないか確認してください）"); });
+  }
+  $("kKeySave").onclick = function () { var k = $("kKey").value.trim(); if (!k) { toast("API キーを入力してください"); return; } saveKey(k); };
+  $("kKey").addEventListener("keydown", function (ev) { if (ev.key === "Enter") $("kKeySave").click(); });
+  $("kKeyDel").onclick = function () { if (captionKeySet && confirm("API キーを削除しますか？")) { saveKey(""); kCommit(function (st) { st.refine = false; }); } };
+  $("kNotes").addEventListener("change", function () { var v = $("kNotes").value; kCommit(function (st) { st.refineNotes = v; }); });
+  $("kModel").addEventListener("change", function () { var v = $("kModel").value.trim(); kCommit(function (st) { st.refineModel = v; }); });
   $("kLangs").addEventListener("click", function (ev) {
     var b = ev.target.closest("[data-klang]"); if (!b) return;
     kCommit(function (st) {

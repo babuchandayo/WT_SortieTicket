@@ -6,7 +6,9 @@
 const LANGS = ["en", "ru", "zh", "ko"];           // 翻訳先（表示順もこの順）
 const MODES = ["stack", "cycle"];                  // stack = 全言語を縦に並べる / cycle = 1言語ずつ切り替える
 const ALIGNS = ["left", "center", "right"];
-const LIMITS = { source: 400, text: 1000, minFont: 16, maxFont: 72, minHold: 2, maxHold: 60, minCycle: 2, maxCycle: 15 };
+const MODEL_RE = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+const LIMITS = { notes: 2000, source: 400, text: 1000, minFont: 16, maxFont: 72, minHold: 2, maxHold: 60, minCycle: 2, maxCycle: 15 };
 
 function defaultCaptionSettings() {
   return {
@@ -20,6 +22,9 @@ function defaultCaptionSettings() {
     fontSize: 32,
     holdSec: 8,           // 最後の字幕からこの秒数たったら消す
     align: "center",
+    refine: false,        // 言い終わった文を AI（Gemini）で補正・翻訳し直す（API キーが必要）
+    refineModel: DEFAULT_MODEL,
+    refineNotes: "",      // AI に渡す用語メモ（例: 「ばぶ」は名前なので訳さない）
   };
 }
 
@@ -45,6 +50,9 @@ function sanitizeCaptionSettings(st) {
     fontSize: int(s.fontSize, LIMITS.minFont, LIMITS.maxFont, d.fontSize),
     holdSec: int(s.holdSec, LIMITS.minHold, LIMITS.maxHold, d.holdSec),
     align: ALIGNS.indexOf(s.align) >= 0 ? s.align : d.align,
+    refine: bool("refine"),
+    refineModel: typeof s.refineModel === "string" && MODEL_RE.test(s.refineModel.trim()) ? s.refineModel.trim() : d.refineModel,
+    refineNotes: typeof s.refineNotes === "string" ? s.refineNotes.replace(/\r\n?/g, "\n").slice(0, LIMITS.notes) : "",
   };
 }
 
@@ -94,6 +102,6 @@ function sanitizeMicStatus(j) {
 }
 
 module.exports = {
-  LANGS, MODES, ALIGNS, LIMITS,
+  LANGS, MODES, ALIGNS, LIMITS, DEFAULT_MODEL,
   defaultCaption, defaultCaptionSettings, sanitizeCaption, sanitizeCaptionSettings, sanitizeLine, sanitizeMicStatus,
 };

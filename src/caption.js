@@ -80,7 +80,7 @@ function sanitizeLine(j) {
 }
 
 // マイクページの状態（聞き取り中か、エラー、各言語の翻訳エンジンの準備状況）
-const ENGINE_STATES = ["ready", "downloading", "pivot", "unavailable", "unsupported", "error", "idle"];
+const ENGINE_STATES = ["ready", "downloading", "pivot", "unavailable", "unsupported", "error", "idle", "needclick"];
 function sanitizeMicStatus(j) {
   const s = j && typeof j === "object" ? j : {};
   const engines = {};

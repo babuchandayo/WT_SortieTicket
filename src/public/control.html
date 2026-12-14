@@ -1818,7 +1818,7 @@
   var caption = null, micInfo = { connected: false, mic: null };
   var K_LANGS = ["en", "ru", "zh", "ko"];
   var K_NAME = { en: "英語", ru: "ロシア語", zh: "中国語", ko: "韓国語" };
-  var K_ENG = { ready: "準備完了", pivot: "準備完了（英語経由）", downloading: "準備中…", unavailable: "使えません", unsupported: "このブラウザでは不可", error: "エラー", idle: "未準備" };
+  var K_ENG = { ready: "準備完了", pivot: "準備完了（英語経由）", downloading: "準備中…", unavailable: "使えません", unsupported: "このブラウザでは不可", error: "エラー", idle: "未準備", needclick: "マイクページで「ダウンロード」を押してください" };
   es.addEventListener("caption", function (ev) {
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     caption = d.caption; drawCaption();

@@ -180,6 +180,9 @@
         });
       });
     }).catch(function (e) {
+      // Chrome は 1 回のクリックで 1 言語分しか翻訳データをダウンロードさせてくれない。
+      // 残りの言語は表の「ダウンロード」ボタンを 1 つずつ押してもらう
+      if (e && (e.name === "NotAllowedError" || /user gesture/i.test(e.message || ""))) { eng.state = "needclick"; return; }
       eng.state = "error"; eng.error = String(e && e.message || e);
     }).then(function () { eng.busy = false; drawEngines(); sendStatus(); });
   }
@@ -187,6 +190,12 @@
     var langs = settings ? settings.langs : LANGS;
     return Promise.all(langs.map(function (l) { return prepare(l, fromClick); }));
   }
+  // 表の「ダウンロード」ボタン（クリック 1 回で 1 言語）
+  $("engines").addEventListener("click", function (ev) {
+    var b = ev.target.closest("button[data-dl]"); if (!b) return;
+    b.disabled = true;
+    prepare(b.dataset.dl, true);
+  });
 
   function translateAll(text) {
     var langs = settings ? settings.langs : [];
@@ -318,7 +327,7 @@
     if (fin) el.appendChild(document.createTextNode(fin));
     if (interim) { var s = document.createElement("span"); s.className = "interim"; s.textContent = interim; el.appendChild(s); }
   }
-  var ST_TEXT = { ready: "準備完了", pivot: "準備完了（英語を経由して翻訳）", downloading: "準備中…", unavailable: "この言語は使えません", unsupported: "このブラウザでは使えません", error: "エラー", idle: "「聞き取り開始」で準備します" };
+  var ST_TEXT = { ready: "準備完了", pivot: "準備完了（英語を経由して翻訳）", downloading: "準備中…", unavailable: "この言語は使えません", unsupported: "このブラウザでは使えません", error: "エラー", idle: "「聞き取り開始」で準備します", needclick: "ダウンロードが必要です" };
   function drawEngines() {
     var tb = $("engines"); tb.textContent = "";
     var langs = settings ? settings.langs : LANGS;
@@ -329,9 +338,13 @@
       if (langs.indexOf(l) < 0) { td.textContent = "表示しない設定"; td.className = "muted"; return; }
       var e = engines[l], st = e ? e.state : (hasTranslator ? "idle" : "unsupported");
       td.textContent = ST_TEXT[st] + (st === "downloading" && e.progress ? "（" + Math.round(e.progress * 100) + "%）" : "") + (st === "error" && e.error ? "：" + e.error : "");
-      td.className = st === "ready" || st === "pivot" ? "st-ready" : st === "downloading" || st === "idle" ? "st-wait" : "st-ng";
+      td.className = st === "ready" || st === "pivot" ? "st-ready" : st === "downloading" || st === "idle" || st === "needclick" ? "st-wait" : "st-ng";
+      if (st === "needclick" || st === "idle" || st === "error") {
+        var b = document.createElement("button"); b.dataset.dl = l; b.textContent = "ダウンロード"; b.style.marginLeft = "10px"; b.style.padding = "2px 10px";
+        td.appendChild(b);
+      }
     });
-    $("engHelp").textContent = hasTranslator ? "初回だけ言語ごとの翻訳データをダウンロードします（その後はオフラインで翻訳）。" : "";
+    $("engHelp").textContent = hasTranslator ? "初回だけ言語ごとの翻訳データをダウンロードします（その後はオフラインで翻訳）。Chrome の仕様で 1 回のクリックにつき 1 言語ずつなので、「ダウンロード」が出ている言語は 1 つずつ押してください。" : "";
   }
   function addLog(src, tr) {
     var li = document.createElement("li");

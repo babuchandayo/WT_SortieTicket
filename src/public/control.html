@@ -1793,6 +1793,9 @@
     function row(label, html) { rows.push('<span class="lab2">' + label + "</span><div>" + html + "</div>"); }
     row("取り方", '<div class="seg2">' + [["studio", "YouTube Studio から自動"], ["manual", "手入力"]].map(function (k) { return '<button data-subs-src="' + k[0] + '" class="' + (k[0] === sb.source ? "on" : "") + '">' + k[1] + "</button>"; }).join("") + "</div>");
     if (sb.source === "studio") {
+      row("登録者数のページ", '<div class="row"><input type="url" class="grow" data-subs-url placeholder="https://studio.youtube.com/…（「現在の登録者数」のページの URL を貼り付け）" value="' + esc(sb.pageUrl) + '">' +
+        '<button data-subs-act="open" class="primary">開く</button><button data-subs-act="copy">コピー</button></div>' +
+        '<div class="muted" style="margin-top:4px">' + (sb.pageUrl ? "拡張機能が数を読めたページは自動でここに入ります。" : "まだ未登録です。一度 Studio で開くと拡張機能が自動で入れます（拡張機能を更新済みの場合）。「開く」は今は Studio のトップを開きます。") + " 拡張機能は Chrome に入っているので、既定のブラウザが Chrome 以外なら「コピー」して Chrome に貼ってください。</div>");
       row("Chrome 拡張機能", (app ? '<button data-subs-act="ext" class="primary">拡張機能のフォルダを開く</button>' : '<span class="muted">拡張機能のファイルはリポジトリの <code>src/extension</code> にあります</span>') +
         '<details' + (sb.readAt ? "" : " open") + '><summary>はじめての設定（1 回だけ）</summary><ol>' +
         "<li>" + (app ? "上のボタンで拡張機能のフォルダを開く" : "拡張機能のフォルダを用意する") + "</li>" +
@@ -1815,6 +1818,8 @@
     if (b.dataset.subsSrc) { subsPut({ source: b.dataset.subsSrc }); return; }
     var act = b.dataset.subsAct;
     if (act === "ext" && window.sortieApp) window.sortieApp.openExtensionFolder().then(function (p) { if (p) toast("フォルダを開きました"); }, function () { toast("フォルダを用意できませんでした"); });
+    else if (act === "open") window.open(subsData.subs.pageUrl || "https://studio.youtube.com/", "_blank");
+    else if (act === "copy") { if (subsData.subs.pageUrl) copy(subsData.subs.pageUrl, "URL"); else toast("まだ URL が登録されていません"); }
     else if (act === "base") {
       fetch("/api/subs/base", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })
         .then(function (r) { if (!r.ok) throw new Error(r.status); toast("増加数を 0 から数え直します"); })
@@ -1828,9 +1833,16 @@
     o[k] = n;
     subsPut(o);
   }
-  document.addEventListener("change", function (ev) { if (ev.target.dataset && ev.target.dataset.subsIn) subsInputCommit(ev.target); });
+  document.addEventListener("change", function (ev) {
+    if (ev.target.dataset && ev.target.dataset.subsIn) subsInputCommit(ev.target);
+    if (ev.target.dataset && "subsUrl" in ev.target.dataset) {
+      var u = ev.target.value.trim();
+      if (u && !/^https:\/\/studio\.youtube\.com\//.test(u)) { toast("https://studio.youtube.com/ で始まる URL を貼ってください"); return; }
+      if (u !== subsData.subs.pageUrl) subsPut({ pageUrl: u }).then(function () { toast(u ? "URL を保存しました" : "URL を消しました"); });
+    }
+  });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.subsIn) { ev.preventDefault(); ev.target.blur(); } });
-  document.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.subsIn) setTimeout(drawSubsBox, 0); });
+  document.addEventListener("focusout", function (ev) { if (ev.target.dataset && (ev.target.dataset.subsIn || "subsUrl" in ev.target.dataset)) setTimeout(drawSubsBox, 0); });
 
   // ==== 翻訳字幕 ====
   var captionKeySet = false, refineSt = null;

@@ -41,7 +41,7 @@ const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PRO
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
 const { sanitizeCaption, defaultCaption, sanitizeCaptionSettings, sanitizeLine, sanitizeMicStatus } = require("./caption");
 const { refineWithGemini } = require("./refine");
-const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
+const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount, pageUrl: subsPageUrl } = require("./subs");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -258,8 +258,13 @@ function createServer(opts) {
     for (const fn of subsListeners) { try { fn(subs, info || {}); } catch (e) { /* 通知先の不具合で止めない */ } }
   }
   // Studio から読めた数（Chrome 拡張機能から届く）
-  function setSubsReading(n) {
-    setSubs(Object.assign({}, subs, { read: n, readAt: Date.now() }), { reading: true });
+  // url: 数を読んだページ（拡張機能が送ってくる）。登録者数ページの URL として覚える
+  function setSubsReading(n, url) {
+    const u = subsPageUrl(url);
+    const next = Object.assign({}, subs, { read: n, readAt: Date.now() });
+    const urlChanged = !!u && u !== subs.pageUrl;
+    if (urlChanged) next.pageUrl = u;
+    setSubs(next, { reading: true, force: urlChanged });
   }
   // 日付が変わったら増加数の基準を取り直す。数が届かなくなったら状態の表示を変える
   lastStatus = statusKey();
@@ -433,7 +438,7 @@ function createServer(opts) {
         try { j = JSON.parse(body); } catch (e) { return send(res, 400, "bad request"); }
         const n = j && Number.isInteger(j.count) ? subsCount(j.count) : null;
         if (n === null) return send(res, 400, "bad request");
-        setSubsReading(n);
+        setSubsReading(n, j.url);
         send(res, 200, "{}", "application/json");
       });
       return;

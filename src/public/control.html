@@ -102,7 +102,7 @@
   .toast.show { opacity: 1; }
 
   /* タブ */
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 2px; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 2px; }
   .tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); padding: 7px 14px; font-weight: 600; margin-bottom: -1px; }
   .tabs button:hover { background: #20262e; color: var(--text); }
   .tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); color: var(--text); box-shadow: inset 0 2px 0 var(--gauge); }
@@ -205,6 +205,14 @@
   .spreview-wrap { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; height: 220px; }
   .spreview-wrap iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
   @media (max-width: 560px) { .rate { width: 4.9em; } ol#sSlides .ops button[data-sact="dup"] { display: none; } }
+  /* 翻訳字幕 */
+  .kpreview-wrap { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; height: 200px; }
+  .kpreview-wrap iframe { border: 0; width: 1600px; height: 400px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+  .mic-st { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+  .lang-tog { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+  #kAlign button.on { background: #2f6fe0; }
+  .eng-list { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+  .eng-list b { color: var(--text); font-weight: 600; }
   @media (max-width: 480px) { .ed-grid { grid-template-columns: 1fr; } }
   @media (max-width: 420px) { .designs { grid-template-columns: 1fr; } }
   @media (max-width: 560px) {
@@ -225,6 +233,7 @@
     <button role="tab" id="tabBtn-counter" aria-controls="tab-counter" aria-selected="false">勝敗カウンター</button>
     <button role="tab" id="tabBtn-promo" aria-controls="tab-promo" aria-selected="false">告知スライド</button>
     <button role="tab" id="tabBtn-slot" aria-controls="tab-slot" aria-selected="false">スロット告知</button>
+    <button role="tab" id="tabBtn-caption" aria-controls="tab-caption" aria-selected="false">翻訳字幕</button>
   </nav>
 
   <div class="tabpanel" id="tab-rank" role="tabpanel">
@@ -464,6 +473,73 @@
         <button id="copySUrl" class="primary">コピー</button>
       </div>
       <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1920 / 高さ 1080（画面全体）にして、上の「スライドの幅」と「配置」で位置を合わせるのがおすすめです。背景は透過です。</p>
+    </section>
+  </div>
+
+  <div class="tabpanel" id="tab-caption" role="tabpanel" hidden>
+    <section>
+      <h2>マイクページ（音声認識と翻訳を行うページ）</h2>
+      <div class="row">
+        <span class="mic-st grow"><span class="dot" id="kDot"></span><span id="kMicSt">マイクページが開かれていません</span></span>
+        <button class="toggle" id="kOn"></button>
+      </div>
+      <div class="eng-list" id="kEng"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="kOpenMic" class="primary">Chrome でマイクページを開く</button>
+        <span class="url grow" id="kMicUrl"></span>
+        <button id="kCopyMic">コピー</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">マイクの聞き取りは <b>Google Chrome</b>（パソコン版 138 以降）で行います（このアプリのウィンドウの中では Chrome の音声認識が使えないため）。既定のブラウザが Chrome でない場合は、URL をコピーして Chrome に貼り付けてください。開いたら「聞き取り開始」を押し、そのタブは開いたままにします。
+        音声は Chrome の音声認識（Google のサーバー）で文字にし、翻訳は Chrome 内蔵の翻訳（PC の中）で行います。無料・登録不要です。</p>
+    </section>
+
+    <section>
+      <h2>テスト</h2>
+      <div class="row">
+        <button id="kTest">見本の字幕を出す</button>
+        <span class="muted">マイクなしで、配信での見た目を確認できます（翻訳は見本の固定文）。</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>表示設定</h2>
+      <div class="ed-grid">
+        <span class="lab2">翻訳する言語</span>
+        <div class="lang-tog" id="kLangs"></div>
+        <span class="lab2">日本語の原文</span>
+        <div class="row"><button class="toggle" id="kSrc"></button><button class="toggle" id="kInterim"></button></div>
+        <span class="lab2">反応の速さ</span>
+        <div><button class="toggle" id="kLive"></button><div class="muted" id="kLiveHelp" style="margin-top:4px"></div></div>
+        <span class="lab2">並べ方</span>
+        <div class="designs" id="kMode" style="grid-template-columns:repeat(2,1fr)">
+          <button data-kmode="stack"><b>全部の言語を並べる</b><span>縦に積む</span></button>
+          <button data-kmode="cycle"><b>1言語ずつ切り替え</b><span>場所を取らない</span></button>
+        </div>
+        <span class="lab2" id="kCycleLab">切り替え間隔</span>
+        <div class="row" id="kCycleRow"><span class="stepper"><button data-kset="cycleSec:-1">−</button><output id="kCycle"></output><button data-kset="cycleSec:1">＋</button></span></div>
+        <span class="lab2">文字の大きさ</span>
+        <div class="row"><span class="stepper"><button data-kset="fontSize:-2">−</button><output id="kFont"></output><button data-kset="fontSize:2">＋</button></span></div>
+        <span class="lab2">消えるまで</span>
+        <div class="row"><span class="stepper"><button data-kset="holdSec:-1">−</button><output id="kHold"></output><button data-kset="holdSec:1">＋</button></span><span class="muted">最後に話してからの秒数</span></div>
+        <span class="lab2">寄せる位置</span>
+        <div><div class="seg-toggle" id="kAlign">
+          <button data-kalign="left">左</button><button data-kalign="center">中央</button><button data-kalign="right">右</button>
+        </div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>プレビュー（配信に映る見た目）</h2>
+      <div class="kpreview-wrap" id="kpvWrap"><iframe id="kpreview" src="/caption?preview" title="翻訳字幕のプレビュー"></iframe></div>
+    </section>
+
+    <section>
+      <h2>オーバーレイ URL</h2>
+      <div class="row">
+        <span class="url grow" id="kUrl"></span>
+        <button id="copyKUrl" class="primary">コピー</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1600 / 高さ 400 から調整してください。字幕は枠の下端に揃い、行が増えると上に伸びます。背景は透過です。</p>
     </section>
   </div>
 </main>
@@ -788,7 +864,7 @@
 
 
   // ==== タブ ====
-  var TABS = ["rank", "counter", "promo", "slot"];
+  var TABS = ["rank", "counter", "promo", "slot", "caption"];
   var activeTab = TABS.indexOf(loadLocal("sortie-tab", "rank")) >= 0 ? loadLocal("sortie-tab", "rank") : "rank";
   function showTab(name) {
     activeTab = name;
@@ -797,7 +873,7 @@
       $("tabBtn-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
     saveLocal("sortie-tab", name);
-    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else fitSPreview();
+    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else fitKPreview();
   }
   TABS.forEach(function (t) { $("tabBtn-" + t).onclick = function () { showTab(t); }; });
 
@@ -1737,6 +1813,106 @@
   document.addEventListener("change", function (ev) { if (ev.target.dataset && ev.target.dataset.subsIn) subsInputCommit(ev.target); });
   document.addEventListener("keydown", function (ev) { if (ev.key === "Enter" && ev.target.dataset && ev.target.dataset.subsIn) { ev.preventDefault(); ev.target.blur(); } });
   document.addEventListener("focusout", function (ev) { if (ev.target.dataset && ev.target.dataset.subsIn) setTimeout(drawSubsBox, 0); });
+
+  // ==== 翻訳字幕 ====
+  var caption = null, micInfo = { connected: false, mic: null };
+  var K_LANGS = ["en", "ru", "zh", "ko"];
+  var K_NAME = { en: "英語", ru: "ロシア語", zh: "中国語", ko: "韓国語" };
+  var K_ENG = { ready: "準備完了", pivot: "準備完了（英語経由）", downloading: "準備中…", unavailable: "使えません", unsupported: "このブラウザでは不可", error: "エラー", idle: "未準備" };
+  es.addEventListener("caption", function (ev) {
+    var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+    caption = d.caption; drawCaption();
+  });
+  es.addEventListener("caption-line", function (ev) {
+    var l; try { l = JSON.parse(ev.data); } catch (e) { return; }
+    try { $("kpreview").contentWindow.postMessage({ type: "caption-line", line: l }, location.origin); } catch (e) {}
+  });
+  es.addEventListener("caption-mic", function (ev) {
+    try { micInfo = JSON.parse(ev.data); } catch (e) { return; }
+    drawMic();
+  });
+  function kCommit(mut) {
+    if (!caption) { toast("読み込み中です"); return; }
+    var st = JSON.parse(JSON.stringify(caption.settings));
+    mut(st);
+    caption.settings = st; drawCaption();   // 先に見た目へ反映（届いた配信で上書きされる）
+    return cpost("/api/caption", "PUT", { settings: st });
+  }
+  function drawMic() {
+    var m = micInfo.mic, dot = $("kDot"), t = $("kMicSt");
+    if (!micInfo.connected) { dot.className = "dot"; t.textContent = "マイクページが開かれていません"; $("kEng").textContent = ""; return; }
+    if (m && m.error) { dot.className = "dot ng"; t.textContent = m.error; }
+    else if (m && m.listening) { dot.className = "dot ok"; t.textContent = "聞き取り中"; }
+    else { dot.className = "dot"; t.textContent = "マイクページは開いています（聞き取りは停止中）"; }
+    var langs = caption ? caption.settings.langs : K_LANGS;
+    $("kEng").innerHTML = m ? "翻訳: " + langs.map(function (l) { return "<b>" + K_NAME[l] + "</b> " + esc(K_ENG[m.engines[l]] || "未準備"); }).join(" ／ ") : "";
+  }
+  function drawCaption() {
+    if (!caption) return;
+    var st = caption.settings;
+    $("kOn").classList.toggle("on", st.on);
+    $("kOn").textContent = "字幕: " + (st.on ? "オン" : "オフ");
+    var box = $("kLangs");
+    if (!box.children.length) K_LANGS.forEach(function (l) { var b = document.createElement("button"); b.className = "toggle"; b.dataset.klang = l; box.appendChild(b); });
+    Array.prototype.forEach.call(box.children, function (b) {
+      var on = st.langs.indexOf(b.dataset.klang) >= 0;
+      b.classList.toggle("on", on); b.textContent = K_NAME[b.dataset.klang] + (on ? " ✓" : "");
+    });
+    $("kSrc").classList.toggle("on", st.showSource); $("kSrc").textContent = "原文を表示: " + (st.showSource ? "オン" : "オフ");
+    $("kInterim").classList.toggle("on", st.showInterim); $("kInterim").textContent = "話している途中も表示: " + (st.showInterim ? "オン" : "オフ");
+    $("kInterim").disabled = !st.showSource;
+    $("kLive").classList.toggle("on", st.liveTranslate); $("kLive").textContent = "話している途中も翻訳: " + (st.liveTranslate ? "オン" : "オフ");
+    $("kLiveHelp").textContent = st.liveTranslate ? "訳がすぐ出ます。言い終わると正しい訳に入れ替わります" : "言い終わってから訳を出します（少し遅れますが訳が安定）";
+    document.querySelectorAll("#kMode [data-kmode]").forEach(function (b) { b.classList.toggle("on", b.dataset.kmode === st.mode); });
+    $("kCycleLab").style.display = $("kCycleRow").style.display = st.mode === "cycle" ? "" : "none";
+    $("kCycle").textContent = st.cycleSec + "秒";
+    $("kFont").textContent = st.fontSize + "px";
+    $("kHold").textContent = st.holdSec + "秒";
+    document.querySelectorAll("#kAlign [data-kalign]").forEach(function (b) { b.classList.toggle("on", b.dataset.kalign === st.align); });
+    try { $("kpreview").contentWindow.postMessage({ type: "caption-settings", settings: st }, location.origin); } catch (e) {}
+    drawMic();
+  }
+  $("kOn").onclick = function () { kCommit(function (st) { st.on = !st.on; }); };
+  $("kLangs").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-klang]"); if (!b) return;
+    kCommit(function (st) {
+      var l = b.dataset.klang, has = st.langs.indexOf(l) >= 0;
+      st.langs = K_LANGS.filter(function (x) { return x === l ? !has : st.langs.indexOf(x) >= 0; });
+    });
+  });
+  $("kSrc").onclick = function () { kCommit(function (st) { st.showSource = !st.showSource; }); };
+  $("kInterim").onclick = function () { kCommit(function (st) { st.showInterim = !st.showInterim; }); };
+  $("kLive").onclick = function () { kCommit(function (st) { st.liveTranslate = !st.liveTranslate; }); };
+  document.querySelectorAll("#kMode [data-kmode]").forEach(function (b) { b.onclick = function () { kCommit(function (st) { st.mode = b.dataset.kmode; }); }; });
+  document.querySelectorAll("#kAlign [data-kalign]").forEach(function (b) { b.onclick = function () { kCommit(function (st) { st.align = b.dataset.kalign; }); }; });
+  var K_RANGE = { cycleSec: [2, 15], fontSize: [16, 72], holdSec: [2, 60] };
+  document.querySelectorAll("[data-kset]").forEach(function (b) {
+    b.onclick = function () {
+      var a = b.dataset.kset.split(":");
+      kCommit(function (st) { st[a[0]] = clamp(st[a[0]] + +a[1], K_RANGE[a[0]][0], K_RANGE[a[0]][1]); });
+    };
+  });
+  $("kTest").onclick = function () {
+    if (caption && !caption.settings.on) { toast("字幕がオフになっています"); return; }
+    cpost("/api/caption/line", "POST", { id: "test" + Date.now().toString(36), final: true, source: "次は陸の9.3で行きます！",
+      tr: { en: "Next, we'll go with Ground 9.3!", ru: "Дальше идём в наземку 9.3!", zh: "接下来我们打陆战 9.3！", ko: "다음은 지상 9.3으로 갑니다!" } });
+  };
+  var micUrl = location.origin + "/mic";
+  $("kMicUrl").textContent = micUrl;
+  $("kCopyMic").onclick = function () { copy(micUrl, "URL"); };
+  // アプリのウィンドウからは既定のブラウザで開く（main.js の setWindowOpenHandler）
+  $("kOpenMic").onclick = function () { window.open(micUrl, "_blank"); };
+  var captionUrl = location.origin + "/caption";
+  $("kUrl").textContent = captionUrl;
+  $("copyKUrl").onclick = function () { copy(captionUrl, "URL"); };
+  function fitKPreview() {
+    var w = $("kpvWrap").clientWidth; if (!w) return;
+    var s = w / 1600;
+    $("kpreview").style.transform = "scale(" + s + ")";
+    $("kpvWrap").style.height = Math.round(400 * s) + "px";
+  }
+  window.addEventListener("resize", fitKPreview);
+  $("kpreview").addEventListener("load", function () { fitKPreview(); drawCaption(); });
 
   // 最前面表示（アプリのウィンドウで開いているときだけ使える）
   if (window.sortieApp) {

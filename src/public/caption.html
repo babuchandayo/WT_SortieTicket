@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SortieTicket caption</title>
+<link rel="stylesheet" href="/fonts/oswald/700.css">
+<link rel="stylesheet" href="/fonts/noto/900.css">
+<style>
+  /* 他のオーバーレイと同じ部品感：斜めの言語札・白フチ・黄色のアクセント。字幕は読みやすさ優先で太めのゴシック */
+  :root {
+    --gauge: #ffd23c;
+    --skew: -20deg;
+    --fs: 32px;
+    --font-tag: "Oswald", "Bahnschrift", "Arial Narrow", Impact, sans-serif;
+    --font-text: "Noto Sans JP", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+  }
+  html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; height: 100%; }
+  body.preview {
+    background-color: #2b2f36;
+    background-image: linear-gradient(45deg, #353a42 25%, transparent 25%), linear-gradient(-45deg, #353a42 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #353a42 75%), linear-gradient(-45deg, transparent 75%, #353a42 75%);
+    background-size: 24px 24px; background-position: 0 0, 0 12px, 12px -12px, -12px 0;
+  }
+  /* 下揃え：行が増えると上に伸びる */
+  #stage { position: absolute; left: 0; right: 0; bottom: 0; top: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 16px 28px; box-sizing: border-box; }
+  #stage.left { align-items: flex-start; } #stage.center { align-items: center; } #stage.right { align-items: flex-end; }
+  #box { display: flex; flex-direction: column; gap: calc(var(--fs) * .28); max-width: 100%; transition: opacity .35s ease; }
+  #stage.left #box { align-items: flex-start; } #stage.center #box { align-items: center; } #stage.right #box { align-items: flex-end; }
+  #box.gone { opacity: 0; }
+
+  .ln { display: flex; align-items: center; gap: calc(var(--fs) * .35); max-width: 100%; }
+  .tag {
+    flex: none; font-family: var(--font-tag); font-weight: 700; font-size: calc(var(--fs) * .55); line-height: 1;
+    color: #111; background: var(--gauge); padding: .22em .5em; transform: skewX(var(--skew));
+    border: 2px solid rgba(255,255,255,.95); box-shadow: 0 2px 0 rgba(0,0,0,.35), 0 4px 10px rgba(0,0,0,.4);
+  }
+  .tag > span { display: inline-block; transform: skewX(calc(var(--skew) * -1)); }
+  .tag.src { background: #fff; }
+  .txt {
+    font-family: var(--font-text); font-weight: 900; font-size: var(--fs); line-height: 1.25; color: #fff;
+    background: rgba(12,15,20,.62); padding: .12em .5em; border-radius: 4px;
+    -webkit-text-stroke: .08em rgba(0,0,0,.85); paint-order: stroke fill; text-shadow: 0 2px 4px rgba(0,0,0,.6);
+    overflow-wrap: anywhere;
+  }
+  .txt:lang(ko) { font-family: "Malgun Gothic", "Noto Sans KR", "Apple SD Gothic Neo", var(--font-text); font-weight: 700; }
+  .txt:lang(zh) { font-family: "Microsoft YaHei", "Noto Sans SC", "PingFang SC", var(--font-text); font-weight: 700; }
+  /* 話している途中（確定前）は少し控えめに */
+  .ln.interim .txt { color: #e8ecf1; }
+  .ln.src .txt { font-size: calc(var(--fs) * .8); }
+  .ln.empty { display: none; }
+  .ln.swap .txt { animation: swap .25s ease-out; }
+  @keyframes swap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div id="stage" class="center"><div id="box" class="gone"></div></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var preview = q.has("preview");
+  if (preview) document.body.classList.add("preview");
+  var LANGS = ["en", "ru", "zh", "ko"];
+  var TAG = { ja: "JP", en: "EN", ru: "RU", zh: "CN", ko: "KR" };
+  // プレビューで字幕がまだないときの見本
+  var SAMPLE = { id: "sample", final: true, source: "次は陸の9.3で行きます！", tr: { en: "Next, we'll go with Ground 9.3!", ru: "Дальше идём в наземку 9.3!", zh: "接下来我们打陆战 9.3！", ko: "다음은 지상 9.3으로 갑니다!" } };
+
+  var settings = null;
+  var line = null;          // 今出している字幕
+  var hideTimer = null, cycleTimer = null, cycleIdx = 0;
+  var box = document.getElementById("box"), stage = document.getElementById("stage");
+
+  function shownLangs() { return settings ? settings.langs : LANGS; }
+
+  function row(cls, tag, lang, text) {
+    var ln = document.createElement("div"); ln.className = "ln " + cls;
+    var t = document.createElement("span"); t.className = "tag" + (lang === "ja" ? " src" : ""); t.appendChild(document.createElement("span")).textContent = tag;
+    var x = document.createElement("span"); x.className = "txt"; x.lang = lang; x.textContent = text;
+    ln.appendChild(t); ln.appendChild(x);
+    return ln;
+  }
+
+  function render(swap) {
+    clearTimeout(cycleTimer);
+    box.textContent = "";
+    if (!settings || !line) return;
+    var st = settings;
+    document.documentElement.style.setProperty("--fs", st.fontSize + "px");
+    stage.className = st.align;
+    var cls = line.final ? "" : "interim";
+    var src = line.source && st.showSource && (line.final || st.showInterim);
+    if (src) box.appendChild(row("src " + cls, TAG.ja, "ja", line.source));
+    var langs = shownLangs().filter(function (l) { return line.tr[l]; });
+    if (st.mode === "cycle" && langs.length) {
+      var l = langs[cycleIdx % langs.length];
+      box.appendChild(row(cls + (swap ? " swap" : ""), TAG[l], l, line.tr[l]));
+      if (langs.length > 1) cycleTimer = setTimeout(function () { cycleIdx++; render(true); }, st.cycleSec * 1000);
+    } else {
+      langs.forEach(function (l) { box.appendChild(row(cls, TAG[l], l, line.tr[l])); });
+    }
+    box.classList.toggle("gone", !box.children.length);
+  }
+
+  function show(l) {
+    // 新しい発話になったら、1言語ずつ表示の順番を最初に戻す
+    if (!line || l.id !== line.id) cycleIdx = 0;
+    // 途中経過で訳がまだ届いていないときは、前に出していた訳を残す（字幕がちらつかないように）
+    if (line && l.id === line.id && !l.final) {
+      for (var k in line.tr) if (!l.tr[k]) l.tr[k] = line.tr[k];
+    }
+    line = l;
+    render(false);
+    clearTimeout(hideTimer);
+    if (!preview) hideTimer = setTimeout(function () { box.classList.add("gone"); }, ((settings && settings.holdSec) || 8) * 1000);
+  }
+
+  function setSettings(s) {
+    settings = s;
+    if (!s.on) { clearTimeout(hideTimer); clearTimeout(cycleTimer); box.classList.add("gone"); return; }
+    if (preview && !line) line = SAMPLE;
+    render(false);
+  }
+
+  // 操作画面のプレビュー（iframe）は postMessage で受け取る。
+  // （ブラウザは同じサーバーへの同時接続が6本までなので、プレビューは自分で配信につながない）
+  window.addEventListener("message", function (ev) {
+    var d = ev.data;
+    if (ev.origin !== location.origin || !d) return;
+    if (d.type === "caption-settings") setSettings(d.settings);
+    else if (d.type === "caption-line" && settings && settings.on) show(d.line);
+  });
+  if (preview) return;
+
+  // 本番: アプリからの配信（Server-Sent Events。切れても自動で再接続）
+  var es = new EventSource("/events");
+  es.addEventListener("caption", function (ev) {
+    try { setSettings(JSON.parse(ev.data).caption.settings); } catch (e) {}
+  });
+  es.addEventListener("caption-line", function (ev) {
+    var l; try { l = JSON.parse(ev.data); } catch (e) { return; }
+    if (settings && !settings.on) return;
+    show(l);
+  });
+})();
+</script>
+</body>
+</html>

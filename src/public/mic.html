@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SortieTicket マイク（翻訳字幕）</title>
+<style>
+  :root { --bg: #15181d; --panel: #1e232a; --line: #2e353f; --text: #e8ecf1; --muted: #8b95a3; --ok: #35c46a; --ng: #e5484d; --warn: #ffd23c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 "Segoe UI", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 14px; display: grid; gap: 12px; }
+  h1 { font-size: 20px; margin: 0; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  h2 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; letter-spacing: .05em; }
+  button { font: inherit; color: var(--text); background: #2a313b; border: 1px solid #3a4350; border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button:hover { background: #333c48; }
+  button:disabled { opacity: .4; cursor: default; }
+  input { font: inherit; color: var(--text); background: #12151a; border: 1px solid #3a4350; border-radius: 7px; padding: 6px 8px; min-width: 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1 1 auto; }
+  .muted { color: var(--muted); font-size: 12px; }
+  #toggle { font-size: 18px; font-weight: 700; padding: 12px 22px; background: #2f6fe0; border-color: #2f6fe0; }
+  #toggle.on { background: #5a2a30; border-color: var(--ng); }
+  .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); animation: pulse 1.4s ease-in-out infinite; }
+  .dot.ng { background: var(--ng); }
+  @keyframes pulse { 50% { opacity: .45; } }
+  #status { font-weight: 600; }
+  #err { color: #ff8a8d; }
+  .now { min-height: 2.6em; font-size: 18px; padding: 8px 10px; background: #12151a; border-radius: 8px; border: 1px solid var(--line); }
+  .now .interim { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
+  td.l { width: 64px; font-weight: 700; color: var(--muted); }
+  .st-ready { color: var(--ok); } .st-ng { color: #ff8a8d; } .st-wait { color: var(--warn); }
+  ol#log { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; max-height: 320px; overflow: auto; }
+  ol#log li { background: #181c22; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  ol#log li .src { font-weight: 700; }
+  ol#log li .tr { color: #c9d2dc; font-size: 13px; }
+  .warnbox { background: #3a2326; border: 1px solid #5a2a30; border-radius: 8px; padding: 8px 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>マイク（翻訳字幕）</h1>
+
+  <section class="warnbox" id="unsupported" hidden></section>
+
+  <section>
+    <div class="row">
+      <button id="toggle">聞き取り開始</button>
+      <span class="dot" id="dot"></span><span id="status">停止中</span>
+      <span class="grow"></span><span class="muted" id="conn">アプリに接続中…</span>
+    </div>
+    <p class="muted" style="margin:8px 0 0">このタブは開いたままにしてください（閉じると字幕が止まります）。初回はマイクの許可と、翻訳データのダウンロードを求められます。
+      字幕のオン/オフ・表示する言語は SortieTicket の「翻訳字幕」タブで切り替えます。</p>
+    <p id="err" style="margin:6px 0 0" hidden></p>
+  </section>
+
+  <section>
+    <h2>いま聞き取っている言葉</h2>
+    <div class="now" id="now"><span class="muted">（まだありません）</span></div>
+  </section>
+
+  <section>
+    <h2>文字で入力して翻訳（テスト・補助用）</h2>
+    <div class="row">
+      <input id="textIn" class="grow" placeholder="日本語を入力して Enter（字幕に出ます）" maxlength="400">
+      <button id="textSend">送る</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>翻訳の準備状況（Chrome 内蔵の翻訳。PC の中で翻訳します）</h2>
+    <table id="engines"></table>
+    <p class="muted" style="margin:6px 0 0" id="engHelp"></p>
+  </section>
+
+  <section>
+    <h2>最近の字幕</h2>
+    <ol id="log"></ol>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var LANGS = ["en", "ru", "zh", "ko"];
+  var LANG_NAME = { en: "英語", ru: "ロシア語", zh: "中国語", ko: "韓国語" };
+  var SRC = "ja";
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  var hasTranslator = typeof self.Translator !== "undefined";
+
+  var settings = null;     // アプリの翻訳字幕の設定
+  var want = false;        // 聞き取りを続けたい（開始ボタンを押した）
+  var rec = null, running = false;
+  var errorText = "";
+  var netFails = 0;
+
+  // ---- 動かない環境の案内 ----
+  (function () {
+    var msgs = [];
+    if (!SR) msgs.push("このブラウザは音声認識に対応していません。Google Chrome で開いてください。");
+    if (!hasTranslator) msgs.push("このブラウザでは内蔵の翻訳（Translator API）が使えません。Google Chrome 138 以降（パソコン版）で開いてください。日本語の字幕だけは出せます。");
+    if (msgs.length) { $("unsupported").hidden = false; $("unsupported").textContent = msgs.join(" "); }
+    if (!SR) $("toggle").disabled = true;
+  })();
+
+  // ---- アプリとの通信 ----
+  function post(url, body) {
+    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then(function (r) { return r.ok; }, function () { return false; });
+  }
+  var es = new EventSource("/events?mic");
+  es.addEventListener("caption", function (ev) {
+    var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+    var before = settings;
+    settings = d.caption.settings;
+    $("conn").textContent = "アプリと接続中";
+    if (!settings.on && running) stopRec();
+    else if (settings.on && want && !running) startRec();
+    // 表示する言語が増えたら、その言語の翻訳を準備する（ダウンロードが要る言語はボタンを押したときに準備する）
+    if (before) settings.langs.forEach(function (l) { if (!engines[l]) prepare(l, false); });
+    drawStatus();
+  });
+  es.addEventListener("open", function () { $("conn").textContent = "アプリと接続中"; sendStatus(true); });
+  es.onerror = function () { $("conn").textContent = "アプリと通信できません（SortieTicket を起動してください）"; };
+
+  var lastStatus = "";
+  function sendStatus(force) {
+    var engs = {};
+    LANGS.forEach(function (l) { engs[l] = engines[l] ? engines[l].state : (hasTranslator ? "idle" : "unsupported"); });
+    var st = { listening: running, error: errorText, engines: engs };
+    var key = JSON.stringify(st);
+    if (!force && key === lastStatus) return;
+    lastStatus = key;
+    post("/api/caption/mic", st);
+  }
+
+  // ---- 翻訳（Chrome 内蔵の Translator API） ----
+  // engines[lang] = { state: ready / downloading / pivot / unavailable / error, run: function(text) -> Promise<string>, progress }
+  var engines = {};
+  var pairs = {};   // "ja>en" → Promise<Translator>
+  function pair(src, dst, onProgress) {
+    var k = src + ">" + dst;
+    if (!pairs[k]) {
+      pairs[k] = self.Translator.create({
+        sourceLanguage: src, targetLanguage: dst,
+        monitor: function (m) { m.addEventListener("downloadprogress", function (e) { if (onProgress) onProgress(e.loaded); }); },
+      });
+      pairs[k].catch(function () { delete pairs[k]; });
+    }
+    return pairs[k];
+  }
+  function availability(src, dst) {
+    return self.Translator.availability({ sourceLanguage: src, targetLanguage: dst }).catch(function () { return "unavailable"; });
+  }
+  // fromClick: ボタンを押した直後（翻訳データのダウンロードにはクリック操作が必要）
+  function prepare(lang, fromClick) {
+    if (!hasTranslator) { engines[lang] = { state: "unsupported" }; drawEngines(); return Promise.resolve(); }
+    var cur = engines[lang];
+    if (cur && (cur.state === "ready" || cur.state === "pivot" || cur.busy)) return Promise.resolve();
+    var eng = engines[lang] = { state: "downloading", progress: 0, busy: true };
+    drawEngines();
+    function prog(v) { eng.progress = v; drawEngines(); }
+    return availability(SRC, lang).then(function (a) {
+      if (a !== "unavailable") {
+        if (a !== "available" && !fromClick) { eng.state = "idle"; return; }
+        return pair(SRC, lang, prog).then(function (t) {
+          eng.state = "ready"; eng.run = function (x) { return t.translate(x); };
+        });
+      }
+      // 日本語から直接訳せない言語は、英語を経由して訳す
+      if (lang === "en") { eng.state = "unavailable"; return; }
+      return Promise.all([availability(SRC, "en"), availability("en", lang)]).then(function (r) {
+        if (r[0] === "unavailable" || r[1] === "unavailable") { eng.state = "unavailable"; return; }
+        if ((r[0] !== "available" || r[1] !== "available") && !fromClick) { eng.state = "idle"; return; }
+        return Promise.all([pair(SRC, "en", prog), pair("en", lang, prog)]).then(function (ts) {
+          eng.state = "pivot"; eng.run = function (x) { return ts[0].translate(x).then(function (y) { return ts[1].translate(y); }); };
+        });
+      });
+    }).catch(function (e) {
+      eng.state = "error"; eng.error = String(e && e.message || e);
+    }).then(function () { eng.busy = false; drawEngines(); sendStatus(); });
+  }
+  function prepareAll(fromClick) {
+    var langs = settings ? settings.langs : LANGS;
+    return Promise.all(langs.map(function (l) { return prepare(l, fromClick); }));
+  }
+
+  function translateAll(text) {
+    var langs = settings ? settings.langs : [];
+    var tr = {};
+    return Promise.all(langs.map(function (l) {
+      var e = engines[l];
+      if (!e || !e.run) return null;
+      return e.run(text).then(function (y) { tr[l] = y; }, function () {});
+    })).then(function () { return tr; });
+  }
+
+  // ---- 字幕の送信 ----
+  // 1回の発話（言い終わりまで）に1つの id を付ける。途中経過は同じ id で上書きされる
+  var curId = null;
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  // 途中経過：前の送信が終わってから最新のものだけを送る（タイマーは使わない。裏のタブでは間引かれるため）
+  var interimBusy = false, interimNext = null;
+  function onInterim(text) {
+    if (!curId) curId = uid();
+    drawNow("", text);
+    if (!settings || !settings.on) return;
+    interimNext = { id: curId, text: text };
+    pumpInterim();
+  }
+  function pumpInterim() {
+    if (interimBusy || !interimNext) return;
+    var job = interimNext; interimNext = null;
+    interimBusy = true;
+    var live = settings.liveTranslate ? translateAll(job.text) : Promise.resolve({});
+    live.then(function (tr) {
+      // 翻訳している間に言い終わっていたら、途中経過は送らない（確定した方を優先）
+      if (job.id !== curId) return;
+      return post("/api/caption/line", { id: job.id, final: false, source: job.text, tr: tr });
+    }).then(function () { interimBusy = false; pumpInterim(); });
+  }
+
+  function onFinal(text) {
+    text = text.trim();
+    var id = curId || uid();
+    curId = null; interimNext = null;
+    drawNow(text, "");
+    if (!text || !settings || !settings.on) return;
+    translateAll(text).then(function (tr) {
+      post("/api/caption/line", { id: id, final: true, source: text, tr: tr });
+      addLog(text, tr);
+    });
+  }
+
+  // ---- 音声認識（Chrome の Web Speech API） ----
+  function startRec() {
+    if (!SR || running) return;
+    if (settings && !settings.on) { setError(""); drawStatus(); return; }
+    rec = new SR();
+    rec.lang = "ja-JP";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.onresult = function (e) {
+      netFails = 0;
+      var interim = "";
+      for (var i = e.resultIndex; i < e.results.length; i++) {
+        var r = e.results[i];
+        if (r.isFinal) onFinal(r[0].transcript); else interim += r[0].transcript;
+      }
+      if (interim) onInterim(interim);
+    };
+    rec.onerror = function (e) {
+      if (e.error === "no-speech" || e.error === "aborted") return;   // 無音で止まっただけ。onend で再開する
+      if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+        want = false; setError("マイクが許可されていません。アドレスバー左のアイコンからマイクを「許可」にしてください。");
+      } else if (e.error === "audio-capture") {
+        want = false; setError("マイクが見つかりません。マイクの接続と、Windows の既定の録音デバイスを確認してください。");
+      } else if (e.error === "network") {
+        netFails++; setError("音声認識のサーバーにつながりません（インターネット接続を確認してください）。再接続します…");
+      } else {
+        setError("音声認識のエラー: " + e.error);
+      }
+    };
+    rec.onend = function () {
+      running = false; rec = null;
+      // Chrome は一定時間たつと認識を止めるので、続けたいときはすぐに再開する
+      if (want && (!settings || settings.on)) {
+        if (netFails > 0) setTimeout(startRec, Math.min(10000, 500 * netFails)); else startRec();
+      }
+      drawStatus();
+    };
+    try { rec.start(); running = true; if (!netFails) setError(""); } catch (e) { running = false; setError("音声認識を開始できません: " + e.message); }
+    drawStatus();
+  }
+  function stopRec() {
+    if (rec) { try { rec.stop(); } catch (e) {} }
+    running = false;
+    // 言いかけの途中経過は確定させずに捨てる
+    curId = null; interimNext = null;
+    drawStatus();
+  }
+
+  $("toggle").onclick = function () {
+    if (want) { want = false; stopRec(); return; }
+    want = true; netFails = 0;
+    prepareAll(true);   // クリック直後に呼ぶ（翻訳データのダウンロードにはクリック操作が必要）
+    if (settings && !settings.on) { drawStatus(); return; }
+    startRec();
+  };
+
+  function sendText() {
+    var t = $("textIn").value.trim();
+    if (!t) return;
+    if (settings && !settings.on) { setError("字幕がオフになっています（アプリの「翻訳字幕」タブでオンにしてください）"); return; }
+    prepareAll(true).then(function () { onFinal(t); });
+    $("textIn").value = "";
+  }
+  $("textSend").onclick = sendText;
+  $("textIn").addEventListener("keydown", function (ev) { if (ev.key === "Enter" && !ev.isComposing) sendText(); });
+
+  // ---- 表示 ----
+  function setError(t) { errorText = t; $("err").textContent = t; $("err").hidden = !t; sendStatus(); }
+  function drawStatus() {
+    $("toggle").textContent = want ? "聞き取り停止" : "聞き取り開始";
+    $("toggle").classList.toggle("on", want);
+    var off = settings && !settings.on;
+    $("dot").className = "dot " + (running ? "ok" : want ? "ng" : "");
+    $("status").textContent = running ? "聞き取り中" : want && off ? "字幕オフのため待機中" : want ? "再開しています…" : "停止中";
+    sendStatus();
+  }
+  function drawNow(fin, interim) {
+    var el = $("now"); el.textContent = "";
+    if (fin) el.appendChild(document.createTextNode(fin));
+    if (interim) { var s = document.createElement("span"); s.className = "interim"; s.textContent = interim; el.appendChild(s); }
+  }
+  var ST_TEXT = { ready: "準備完了", pivot: "準備完了（英語を経由して翻訳）", downloading: "準備中…", unavailable: "この言語は使えません", unsupported: "このブラウザでは使えません", error: "エラー", idle: "「聞き取り開始」で準備します" };
+  function drawEngines() {
+    var tb = $("engines"); tb.textContent = "";
+    var langs = settings ? settings.langs : LANGS;
+    LANGS.forEach(function (l) {
+      var tr = tb.insertRow();
+      tr.insertCell().textContent = LANG_NAME[l]; tr.cells[0].className = "l";
+      var td = tr.insertCell();
+      if (langs.indexOf(l) < 0) { td.textContent = "表示しない設定"; td.className = "muted"; return; }
+      var e = engines[l], st = e ? e.state : (hasTranslator ? "idle" : "unsupported");
+      td.textContent = ST_TEXT[st] + (st === "downloading" && e.progress ? "（" + Math.round(e.progress * 100) + "%）" : "") + (st === "error" && e.error ? "：" + e.error : "");
+      td.className = st === "ready" || st === "pivot" ? "st-ready" : st === "downloading" || st === "idle" ? "st-wait" : "st-ng";
+    });
+    $("engHelp").textContent = hasTranslator ? "初回だけ言語ごとの翻訳データをダウンロードします（その後はオフラインで翻訳）。" : "";
+  }
+  function addLog(src, tr) {
+    var li = document.createElement("li");
+    var s = document.createElement("div"); s.className = "src"; s.textContent = src; li.appendChild(s);
+    LANGS.forEach(function (l) { if (tr[l]) { var d = document.createElement("div"); d.className = "tr"; d.textContent = l.toUpperCase() + ": " + tr[l]; li.appendChild(d); } });
+    var log = $("log"); log.insertBefore(li, log.firstChild);
+    while (log.children.length > 20) log.removeChild(log.lastChild);
+  }
+
+  drawStatus(); drawEngines();
+  // すでにダウンロード済みの言語は、クリックなしで準備できる
+  if (hasTranslator) setTimeout(function () { prepareAll(false); }, 0);
+})();
+</script>
+</body>
+</html>

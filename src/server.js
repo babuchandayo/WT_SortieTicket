@@ -23,6 +23,12 @@
 //   PUT  /api/subs                … 登録者カウンターの設定（取り方・手入力の数・目標）
 //   POST /api/subs/reading        … Chrome 拡張機能から、YouTube Studio に表示されている登録者数を受け取る
 //   POST /api/subs/base           … 増加数の基準を今の数にする
+//   GET  /caption                 … 翻訳字幕のオーバーレイ
+//   GET  /mic                     … マイクページ（普段の Chrome で開き、音声認識と翻訳を行う）
+//   GET  /api/caption             … 翻訳字幕の設定
+//   PUT  /api/caption             … 翻訳字幕の設定の更新（操作画面から）
+//   POST /api/caption/line        … 字幕1行（マイクページ、または操作画面のテスト表示から）
+//   POST /api/caption/mic         … マイクページの状態（聞き取り中か・翻訳の準備状況。数秒ごとに届く）
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
@@ -32,6 +38,7 @@ const { sanitizeState, defaultState } = require("./state");
 const { sanitizeCounter, sanitizeCounterSettings, defaultCounter, applyAction } = require("./counter");
 const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PROMO_LIMITS } = require("./promo");
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
+const { sanitizeCaption, defaultCaption, sanitizeCaptionSettings, sanitizeLine, sanitizeMicStatus } = require("./caption");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -91,6 +98,15 @@ function createServer(opts) {
   if (subsFile) {
     try { subs = sanitizeSubs(JSON.parse(fs.readFileSync(subsFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  const captionFile = opts.dataDir ? path.join(opts.dataDir, "caption.json") : null;
+  let caprev = 0;
+  let caption = defaultCaption();
+  if (captionFile) {
+    try { caption = sanitizeCaption(JSON.parse(fs.readFileSync(captionFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
+  let lineSeq = 0;
+  let micStatus = null;   // { listening, error, engines }（保存はしない）
+  const micClients = new Set();
   // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライドとスロット告知で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
@@ -119,6 +135,7 @@ function createServer(opts) {
   function persistPromo() { saveLater(promoFile, () => promo); }
   function persistSlot() { saveLater(slotFile, () => slot); }
   function persistSubs() { saveLater(subsFile, () => subs); }
+  function persistCaption() { saveLater(captionFile, () => caption); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
@@ -126,6 +143,9 @@ function createServer(opts) {
   function promoPayload() { return JSON.stringify({ rev: prev, promo }); }
   function subsPayload() { return JSON.stringify({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()), now: Date.now() }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
+  function captionPayload() { return JSON.stringify({ rev: caprev, caption }); }
+  // connected = マイクページが開いている（/events?mic につながっている）
+  function micPayload() { return JSON.stringify({ connected: micClients.size > 0, mic: micClients.size ? micStatus : null }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
     for (const res of clients) res.write(msg);
@@ -261,8 +281,16 @@ function createServer(opts) {
       res.write("event: promo\ndata: " + promoPayload() + "\n\n");
       res.write("event: slot\ndata: " + slotPayload() + "\n\n");
       res.write("event: subs\ndata: " + subsPayload() + "\n\n");
+      res.write("event: caption\ndata: " + captionPayload() + "\n\n");
+      res.write("event: caption-mic\ndata: " + micPayload() + "\n\n");
       clients.add(res);
-      req.on("close", () => clients.delete(res));
+      // マイクページは自分の接続で「開いている」ことを知らせる（バックグラウンドのタブではタイマーが間引かれるため、定期送信に頼らない）
+      const isMic = url.searchParams.has("mic");
+      if (isMic) { micClients.add(res); sendAll("caption-mic", micPayload()); }
+      req.on("close", () => {
+        clients.delete(res);
+        if (isMic && micClients.delete(res)) sendAll("caption-mic", micPayload());
+      });
       return;
     }
 
@@ -389,6 +417,40 @@ function createServer(opts) {
         send(res, 200, JSON.stringify({ rev: subrev }), "application/json");
       });
     }
+    if (p === "/api/caption") {
+      if (req.method === "GET") return send(res, 200, captionPayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          if (!j || !j.settings || typeof j.settings !== "object") return send(res, 400, "bad request");
+          caption = Object.assign({}, caption, { settings: sanitizeCaptionSettings(j.settings) }); caprev++;
+          persistCaption(); sendAll("caption", captionPayload());
+          send(res, 200, JSON.stringify({ rev: caprev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
+    if (p === "/api/caption/line") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const line = sanitizeLine(j);
+        if (!line) return send(res, 400, "bad request");
+        // 字幕オフの間は配らない（マイクページ側でも止めているが、念のため）
+        if (!caption.settings.on) return send(res, 409, "off");
+        line.seq = ++lineSeq; line.at = Date.now();
+        sendAll("caption-line", JSON.stringify(line));
+        send(res, 200, JSON.stringify({ seq: line.seq }), "application/json");
+      });
+    }
+    if (p === "/api/caption/mic") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const next = sanitizeMicStatus(j);
+        const changed = JSON.stringify(next) !== JSON.stringify(micStatus);
+        micStatus = next;
+        if (changed) sendAll("caption-mic", micPayload());
+        send(res, 200, "{}", "application/json");
+      });
+    }
     if (p === "/api/promo/image") {
       if (req.method !== "POST") return send(res, 405, "method not allowed");
       if (!originOk(req)) return send(res, 403, "forbidden");
@@ -422,6 +484,8 @@ function createServer(opts) {
         res.end(buf);
       });
     }
+    if (p === "/caption") return serveFile(res, path.join(publicDir, "caption.html"));
+    if (p === "/mic") return serveFile(res, path.join(publicDir, "mic.html"));
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
     if (p === "/slot") return serveFile(res, path.join(publicDir, "slot.html"));
     if (p === "/" || p === "/overlay") return serveFile(res, path.join(publicDir, "overlay.html"));
@@ -443,6 +507,7 @@ function createServer(opts) {
     spinSlot,
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
+    getCaption: () => ({ rev: caprev, caption, mic: micStatus }),
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },
     onSlotChange(fn) { slotListeners.add(fn); return () => slotListeners.delete(fn); },
     counterAction,

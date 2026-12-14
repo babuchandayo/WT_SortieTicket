@@ -197,13 +197,32 @@
     prepare(b.dataset.dl, true);
   });
 
+  // 音声認識の結果は「。」が付かず、間（ま）を空白で返す。そのまま訳すと最初の区切りまでしか訳されないことがあるため、
+  // 文末らしい語（です・ます・よ・ね…）の後ろの空白で文を区切り、それ以外の空白は詰めてから、1文ずつ訳してつなげる
+  var SENT_END = /(です|ます|ました|ません|でした|ましょう|でしょう|ください|よね|かな|だね|だよ|よ|ね|か|ぞ|ぜ|わ|こんにちは|こんばんは|おはよう|ありがとう)$/;
+  function sentences(text) {
+    var out = [], cur = "";
+    text.split(/\s+/).forEach(function (p) {
+      if (!p) return;
+      // 英数字どうし（例: Tiger I）の間の空白だけは残す
+      cur += cur && /[A-Za-z0-9]$/.test(cur) && /^[A-Za-z]/.test(p) ? " " + p : p;
+      if (SENT_END.test(p)) { out.push(cur); cur = ""; }
+    });
+    if (cur) out.push(cur);
+    // すでに句読点が付いている場合はそこでも区切る
+    var res = [];
+    out.forEach(function (s) { (s.match(/[^。！？!?]+[。！？!?]*/g) || []).forEach(function (x) { if (x.trim()) res.push(x); }); });
+    return res;
+  }
   function translateAll(text) {
     var langs = settings ? settings.langs : [];
+    var sents = sentences(text);
     var tr = {};
     return Promise.all(langs.map(function (l) {
       var e = engines[l];
-      if (!e || !e.run) return null;
-      return e.run(text).then(function (y) { tr[l] = y; }, function () {});
+      if (!e || !e.run || !sents.length) return null;
+      return Promise.all(sents.map(function (x) { return e.run(x).then(null, function () { return ""; }); }))
+        .then(function (ys) { var y = ys.filter(Boolean).join(l === "zh" ? "" : " "); if (y) tr[l] = y; });
     })).then(function () { return tr; });
   }
 

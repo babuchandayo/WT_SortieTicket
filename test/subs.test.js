@@ -35,7 +35,7 @@ test("parseCount は数字だけのものを数にし、読み間違いは null 
 
 test("sanitizeSubs は不正な値を補正する", () => {
   const s = sanitizeSubs({ source: "api", url: "https://studio.youtube.com/old", manual: -5, goal: "1500", read: "x", readAt: -1, base: { count: 10, at: 5, day: "2026-11-19" } });
-  assert.deepStrictEqual(s, { source: "studio", manual: 0, goal: 1500, read: null, readAt: 0, base: { count: 10, at: 5, day: "2026-11-19" } });
+  assert.deepStrictEqual(s, { source: "studio", manual: 0, goal: 1500, read: null, readAt: 0, base: { count: 10, at: 5, day: "2026-11-19" }, pageUrl: "https://studio.youtube.com/old" });
   // 保存されていた「まだ読めていない」（null）は 0 にしない
   assert.strictEqual(sanitizeSubs(JSON.parse(JSON.stringify({ read: null }))).read, null);
   assert.strictEqual(sanitizeSubs({ read: 0, readAt: 0 }).read, null);
@@ -111,5 +111,28 @@ test("サーバー: 設定・読み取り・基準のリセット・保存", asy
     const j = await (await fetch(base + "/api/subs")).json();
     assert.deepStrictEqual([j.subs.source, j.subs.manual, j.subs.goal, j.subs.read], ["manual", 50, 1500, 1234]);
     assert.strictEqual(j.status.state, "off");
+  } finally { await srv.close(); }
+});
+
+test("登録者数のページの URL: Studio の URL だけ保存し、拡張機能から届いたページも覚える", async () => {
+  const { sanitizeSubs, applySubsSettings, defaultSubs } = require("../src/subs");
+  assert.strictEqual(sanitizeSubs({ pageUrl: "https://evil.example/" }).pageUrl, "");
+  const s = applySubsSettings(defaultSubs(), { pageUrl: " https://studio.youtube.com/channel/UCx/analytics " });
+  assert.strictEqual(s.pageUrl, "https://studio.youtube.com/channel/UCx/analytics");
+  assert.strictEqual(applySubsSettings(s, { pageUrl: "javascript:alert(1)" }).pageUrl, s.pageUrl);
+  assert.strictEqual(applySubsSettings(s, { pageUrl: "" }).pageUrl, "");
+
+  const os = require("os"), fs = require("fs"), path = require("path");
+  const { createServer } = require("../src/server");
+  const port = 47639;
+  const srv = createServer({ port, dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "sortie-subsurl-")) });
+  await srv.listen();
+  try {
+    const post = (body) => fetch("http://127.0.0.1:" + port + "/api/subs/reading", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert.strictEqual((await post({ count: 100, url: "https://studio.youtube.com/channel/UCabc/analytics/x" })).status, 200);
+    assert.strictEqual(srv.getSubs().subs.pageUrl, "https://studio.youtube.com/channel/UCabc/analytics/x");
+    await post({ count: 101, url: "https://example.com/" });
+    assert.strictEqual(srv.getSubs().subs.pageUrl, "https://studio.youtube.com/channel/UCabc/analytics/x");
+    assert.strictEqual(srv.getSubs().subs.read, 101);
   } finally { await srv.close(); }
 });

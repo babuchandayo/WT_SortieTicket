@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SortieTicket 登録者カウンター連携",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "YouTube Studio の「現在の登録者数」ページに表示されている数を、同じパソコンで動いている SortieTicket に送ります。",
   "permissions": ["storage"],
   "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],

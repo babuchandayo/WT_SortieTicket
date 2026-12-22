@@ -352,11 +352,12 @@
     return { accel: mods.concat(k).join("+"), hasMod: mods.length > 0, fkey: /^F\d+$/.test(k) };
   }
   function otherHotkeys() {
-    // 勝敗カウンター・スロット告知に割り当て済みのキー（重なると片方しか動かないため）
+    // 勝敗カウンター・スロット告知・抽選会に割り当て済みのキー（重なると片方しか動かないため）
     return Promise.all([
       fetch("/api/counter").then(function (r) { return r.json(); }).then(function (d) { var h = d.counter.settings.hotkeys, o = {}; for (var k in h) if (h[k]) o[h[k]] = "勝敗カウンター"; return o; }),
       fetch("/api/slot").then(function (r) { return r.json(); }).then(function (d) { var o = {}; if (d.slot.settings.hotkey) o[d.slot.settings.hotkey] = "スロット告知"; return o; }),
-    ]).then(function (a) { return Object.assign({}, a[0], a[1]); }, function () { return {}; });
+      fetch("/api/raffle").then(function (r) { return r.json(); }).then(function (d) { var o = {}; if (d.raffle.settings.hotkey) o[d.raffle.settings.hotkey] = "抽選会"; return o; }),
+    ]).then(function (a) { return Object.assign({}, a[0], a[1], a[2]); }, function () { return {}; });
   }
   (function () {
     var inp = $("tmHk");

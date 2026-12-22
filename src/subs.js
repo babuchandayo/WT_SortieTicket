@@ -16,6 +16,7 @@ function defaultSubs() {
     read: null,         // Studio から最後に読めた数
     readAt: 0,          // その時刻（ms）
     base: null,         // 増加数の基準 { count, at, day }。日付が変わると自動で取り直す
+    pageUrl: "",        // Studio の「現在の登録者数」ページの URL（手入力、または拡張機能が読めたページを覚える）
   };
 }
 
@@ -24,6 +25,15 @@ function count(v) {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n) || n < 0) return null;
   return Math.min(n, MAX_COUNT);
+}
+
+// YouTube Studio の URL だけを受け付ける（チャンネル ID を含むので設定として保存する）
+function pageUrl(v) {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (s === "") return "";
+  if (s.length > 1000 || !/^https:\/\/studio\.youtube\.com\/[^\s"'<>]*$/.test(s)) return null;
+  return s;
 }
 
 function sanitizeBase(b) {
@@ -43,6 +53,8 @@ function sanitizeSubs(p) {
     read: Number(s.readAt) > 0 ? count(s.read) : null,   // 届いた時刻がない数は使わない（前の版で null が 0 として保存されていたため）
     readAt: Math.max(0, Number(s.readAt) || 0),
     base: sanitizeBase(s.base),
+    // 前の版（アプリ内で Studio を開いていた頃）の url も引き継ぐ
+    pageUrl: pageUrl(s.pageUrl) || pageUrl(s.url) || "",
   };
 }
 
@@ -53,6 +65,7 @@ function applySubsSettings(subs, st) {
   if ("source" in s) next.source = SOURCES.indexOf(s.source) >= 0 ? s.source : subs.source;
   if ("manual" in s) next.manual = count(s.manual) || 0;
   if ("goal" in s) next.goal = count(s.goal) || 0;
+  if ("pageUrl" in s) { const u = pageUrl(s.pageUrl); if (u !== null) next.pageUrl = u; }
   return next;
 }
 
@@ -107,5 +120,5 @@ function parseCount(text) {
 
 module.exports = {
   SOURCES, MAX_COUNT, STALE_MS,
-  defaultSubs, sanitizeSubs, applySubsSettings, currentCount, ensureBase, publicSubs, parseCount, dayOf, subsStatus, count,
+  defaultSubs, sanitizeSubs, applySubsSettings, currentCount, ensureBase, publicSubs, parseCount, dayOf, subsStatus, count, pageUrl,
 };

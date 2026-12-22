@@ -269,15 +269,6 @@
   .rf-entries li.won { border-left-color: #6b7280; opacity: .6; }
   .rf-entries li .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
   .rf-entries li button { padding: 1px 6px; font-size: 11px; flex: none; }
-  .rf-prizes { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-  .rf-prizes li { display: flex; align-items: center; gap: 6px; padding: 4px 6px; background: #232933; border-radius: 6px; flex-wrap: wrap; }
-  .rf-prizes li.cur { box-shadow: 0 0 0 2px var(--gauge) inset; }
-  .rf-prizes li.done { opacity: .55; }
-  .rf-prizes li input[type=text] { flex: 1 1 10em; min-width: 8em; }
-  .rf-prizes li .lab { color: var(--muted); font-size: 12px; }
-  .rf-prizes li button { padding: 3px 8px; }
-  .rf-prizes li button.curb { width: 30px; padding: 3px 0; color: var(--muted); }
-  .rf-prizes li.cur button.curb { color: var(--gauge); border-color: var(--gauge); }
   .rf-log { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow: auto; font-size: 13px; }
   .rf-log li { display: grid; grid-template-columns: 13em 1fr auto; gap: 8px; padding: 4px 6px; border-bottom: 1px solid #262c35; }
   .rf-log li .t { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
@@ -642,9 +633,8 @@
     </section>
 
     <section>
-      <div class="row" style="margin-bottom:6px"><h2 style="margin:0">景品（配信の右側に上から縦に並べて常に表示）</h2><span class="grow"></span><button id="rfPzAdd">＋ 景品を追加</button></div>
-      <ol class="rf-prizes" id="rfPrizes"></ol>
-      <p class="muted" style="margin:6px 0 0">▶ の付いた景品を次に回します（押して切り替え）。個数がなくなったら、下に残っている景品へ自動で進みます。「残り」は間違えて回したときなどに直せます。</p>
+      <h2>景品（固定。配信に常に表示）</h2>
+      <input type="text" id="rfPrize" maxlength="40" placeholder="例: Steamギフト 3000円" style="width:100%">
     </section>
 
     <section>

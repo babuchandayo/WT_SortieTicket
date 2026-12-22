@@ -78,6 +78,16 @@
     }
     receive(d);
   });
+  // 初回の配信データは、このスクリプトの読み込みより先に届いて取りこぼすことがあるので、自分でも取りに行く
+  function load() {
+    return fetch("/api/raffle").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) {
+        if (typeof d.now === "number") skew = d.now - Date.now();
+        if (!lastRaw) { lastRaw = JSON.stringify(d); forward("raffle", lastRaw); }
+        receive(d);
+      });
+  }
+  load().catch(function () {});
   es.addEventListener("raffle-spin", function (ev) {
     forward("raffle-spin", ev.data);
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
@@ -180,6 +190,7 @@
   function parseNames(text) { return String(text).split(/\r?\n/).map(clean).filter(Boolean); }
   function addNames(names, replace) {
     var added = 0, skipped = 0;
+    if (!raffle) return null;
     commit(function (r) {
       if (replace) r.entries = [];
       var have = {}; r.entries.forEach(function (e) { have[key(e.name)] = true; });
@@ -194,6 +205,7 @@
   $("rfAdd").onclick = function () {
     var names = parseNames($("rfPaste").value);
     if (!names.length) { toast("名前を入力してください"); return; }
+    if (!raffle) { toast("読み込み中です。少し待ってからもう一度押してください"); load().catch(function () { toast("読み込めませんでした。アプリが起動しているか確認してください"); }); return; }
     var r = addNames(names, false);
     $("rfPaste").value = "";
     toast(r.added + " 人を追加しました" + (r.skipped ? "（" + r.skipped + " 人は登録済みか上限のため追加せず）" : ""));
@@ -209,6 +221,7 @@
   twice("rfReplace", $("rfReplace").textContent, function () {
     var names = parseNames($("rfPaste").value);
     if (!names.length) { toast("名前を入力してください"); return; }
+    if (!raffle) { toast("読み込み中です。少し待ってからもう一度押してください"); load().catch(function () {}); return; }
     var r = addNames(names, true);
     $("rfPaste").value = "";
     toast(r.added + " 人に入れ替えました");

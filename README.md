@@ -37,7 +37,7 @@ War Thunder の分隊配信向けに、リスナーから受け付けた「行�
 ポータブル版（インストール不要の exe 1 つ）を配布しています。
 
 - **リリース版**: [Releases](https://github.com/babuchandayo/WT_SortieTicket/releases) から `SortieTicket-<バージョン>-portable.exe` をダウンロード
-- **開発中の最新版**: [Actions](https://github.com/babuchandayo/WT_SortieTicket/actions) の各ビルド結果ページ下部「Artifacts」の `SortieTicket-windows`（GitHub へのログインが必要。zip を展開すると exe が入っています）
+- **開発中の最新版**: [Actions](https://github.com/babuchandayo/WT_SortieTicket/actions/workflows/build.yml) の「Run workflow」でブランチを選んで手動ビルドし、結果ページ下部「Artifacts」の `SortieTicket-windows` をダウンロード（GitHub へのログインが必要。zip を展開すると exe が入っています。保持は3日）
 
 好きなフォルダに置いてダブルクリックで起動します。
 
@@ -330,7 +330,7 @@ OBS 上でソースを拡大縮小してください。
 ### 必要なもの
 
 - Node.js 22
-- Windows 用 exe のビルドは Windows 上で行います（GitHub Actions で自動ビルドされます）
+- Windows 用 exe のビルドは Windows 上で行います（GitHub Actions の手動実行かタグ push でビルドされます）
 
 ### コマンド
 
@@ -378,7 +378,7 @@ npm run dist       # Windows 用ポータブル版 exe を dist/ に作成
 
 ### リリース
 
-push と PR のたびに GitHub Actions がテストと Windows ビルドを行い、exe を Actions の成果物に置きます。
+push と PR のたびに GitHub Actions がテストを行います。Windows ビルドは手動実行（Run workflow）か `v` タグの push のときだけ行い、exe を Actions の成果物に3日間置きます（ストレージ無料枠を使い切らないため）。
 `package.json` の `version` を上げてから `v0.2.0` のようなタグを push すると、GitHub Releases にも exe が公開されます。
 
 ```sh

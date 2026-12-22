@@ -24,8 +24,11 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       - run: npm test
 
+  # exe は約110MBあり、Actions のストレージ無料枠（0.5GB）をすぐ使い切るため、
+  # 手動実行（Run workflow）と v タグの push のときだけビルドする
   windows:
     needs: test
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,6 +43,7 @@ jobs:
           name: SortieTicket-windows
           path: dist/*.exe
           if-no-files-found: error
+          retention-days: 3
       # v で始まるタグを push したときは GitHub Releases に exe を載せる
       - if: startsWith(github.ref, 'refs/tags/v')
         shell: bash

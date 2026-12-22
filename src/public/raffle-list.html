@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SortieTicket raffle list</title>
+<link rel="stylesheet" href="/fonts/oswald/700.css">
+<link rel="stylesheet" href="/fonts/noto/900.css">
+<style>
+  /* 抽選会の当選者リスト。1920x1080 のブラウザソースで使う。
+     操作画面で手入力した行をそのまま並べる。1 行は「名前」か「名前<タブ or ／>景品」。
+     表示に切り替えると上から降りてきて、非表示で上へ戻る。 */
+  :root {
+    --red: #e5484d; --navy: #1b2330; --gauge: #ffd23c;
+    --shadow: 0 3px 0 rgba(0,0,0,.35), 0 6px 14px rgba(0,0,0,.4);
+    --jp: "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif;
+    --row: 64px; --fs: 32px; --col: 820px;
+  }
+  html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; color: #fff; font-family: var(--jp); font-weight: 900; }
+  body.preview {
+    background-color: #2b2f36;
+    background-image: linear-gradient(45deg, #353a42 25%, transparent 25%), linear-gradient(-45deg, #353a42 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #353a42 75%), linear-gradient(-45deg, transparent 75%, #353a42 75%);
+    background-size: 48px 48px; background-position: 0 0, 0 24px, 24px -24px, -24px 0;
+  }
+  #stage { position: absolute; left: 0; right: 0; top: 0; display: flex; flex-direction: column; align-items: center; padding-top: 60px;
+    transform: translateY(calc(-100% - 40px)); transition: transform .55s cubic-bezier(.55,0,.75,.1); }
+  #stage.show { transform: none; transition: transform .7s cubic-bezier(.2,1.25,.4,1); }
+  body.preview #stage { transform: none; transition: none; }
+  body.preview #stage:not(.show) { opacity: .35; }
+
+  .p { transform: skewX(-20deg); border: 4px solid #fff; box-shadow: var(--shadow); display: flex; align-items: center; box-sizing: border-box; }
+  .p > * { transform: skewX(20deg); }
+  .tx { -webkit-text-stroke: 7px rgba(10,12,16,.9); paint-order: stroke fill; white-space: nowrap; }
+  #title { background: var(--red); height: 84px; padding: 0 60px; justify-content: center; margin-bottom: 28px; }
+  #title span { font-size: 48px; }
+  #allPrizeP { background: var(--gauge); height: 60px; padding: 0 40px; justify-content: center; margin: -10px 0 24px; }
+  #allPrizeP span { font-size: 30px; color: var(--navy); white-space: nowrap; }
+  #cols { display: flex; gap: 40px; align-items: flex-start; background: rgba(21,26,35,.82); padding: 30px 46px; border: 4px solid rgba(255,255,255,.9); transform: skewX(-6deg); }
+  #cols > * { transform: skewX(6deg); }
+  .col { display: flex; flex-direction: column; gap: 12px; width: var(--col); }
+  .row { height: var(--row); background: var(--navy); padding: 0 22px; gap: 16px; }
+  .row .no { font-family: "Oswald", var(--jp); font-weight: 700; font-size: calc(var(--fs) * .9); color: var(--gauge); min-width: 1.6em; text-align: right; -webkit-text-stroke: 5px rgba(10,12,16,.85); paint-order: stroke fill; }
+  .row .nm { font-size: var(--fs); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .row .pz { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--gauge); color: var(--navy); font-size: calc(var(--fs) * .7); padding: 2px 14px; transform: skewX(0); }
+  .hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: 700 30px/1.4 var(--jp); color: rgba(255,255,255,.75); text-shadow: 0 2px 4px rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="p" id="title"><span class="tx" id="titleTx"></span></div>
+  <div class="p" id="allPrizeP"><span id="allPrize"></span></div>
+  <div id="cols"></div>
+</div>
+<div class="hint" id="hint" hidden></div>
+<script>
+(function () {
+  "use strict";
+  var preview = new URLSearchParams(location.search).has("preview");
+  if (preview) document.body.classList.add("preview");
+  var $ = function (id) { return document.getElementById(id); };
+  function h(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  // 「名前<タブ or ／ or " / ">景品」を分ける（サーバーの splitListLine と同じ）
+  function split(s) { var m = /^(.*?)\s*(?:\t|／|\s\/\s)\s*(.*)$/.exec(s); return m ? { name: m[1].trim(), prize: m[2].trim() } : { name: s.trim(), prize: "" }; }
+
+  function render(list) {
+    $("titleTx").textContent = list.title || "";
+    $("title").style.display = list.title ? "" : "none";
+    var rows = String(list.text || "").split("\n").map(function (l) { return l.trim(); }).filter(Boolean).map(split);
+    var n = rows.length;
+    // 全員の景品が同じなら、行ごとには出さずタイトルの下に 1 回だけ出す
+    var same = n > 1 && rows[0].prize && rows.every(function (r) { return r.prize === rows[0].prize; });
+    $("allPrize").textContent = same ? "景品：" + rows[0].prize : "";
+    $("allPrize").parentNode.style.display = same ? "" : "none";
+    // 1 列 10 行まで。人数が多いと列を増やし、行を小さくする
+    var perCol = n <= 10 ? Math.max(n, 1) : n <= 24 ? Math.ceil(n / 2) : Math.ceil(n / 3);
+    var cols = Math.max(1, Math.ceil(n / perCol));
+    var rowH = Math.max(34, Math.min(64, Math.floor((1080 - 60 - 112 - (same ? 74 : 0) - 60 - 60 - (perCol - 1) * 12) / perCol)));
+    var colW = cols === 1 ? 900 : cols === 2 ? 800 : 540;
+    var root = document.documentElement.style;
+    root.setProperty("--row", rowH + "px"); root.setProperty("--fs", Math.round(rowH * 0.5) + "px"); root.setProperty("--col", colW + "px");
+    var box = $("cols"); box.textContent = "";
+    box.style.display = n ? "" : "none";
+    for (var c = 0; c < cols; c++) {
+      var col = h("div", "col");
+      for (var i = c * perCol; i < Math.min(n, (c + 1) * perCol); i++) {
+        var r = h("div", "p row");
+        var inner = h("span"); inner.style.cssText = "display:flex;align-items:center;gap:16px;width:100%;min-width:0";
+        inner.appendChild(h("span", "no", String(i + 1)));
+        inner.appendChild(h("span", "nm tx", rows[i].name));
+        if (rows[i].prize && !same) inner.appendChild(h("span", "pz", rows[i].prize));
+        r.appendChild(inner);
+        col.appendChild(r);
+      }
+      box.appendChild(col);
+    }
+    // 長い名前は欄に収まるまで文字を小さくする（それでも入らなければ … で切る）
+    var fsPx = Math.round(rowH * 0.5);
+    box.querySelectorAll(".nm, .pz").forEach(function (nm) {
+      if (nm.scrollWidth > nm.clientWidth) nm.style.fontSize = Math.max(Math.round(fsPx * 0.55), Math.floor(fsPx * nm.clientWidth / nm.scrollWidth)) + "px";
+    });
+    $("stage").classList.toggle("show", !!list.visible);
+    if (preview) { var msg = !n ? "リストが空です" : !list.visible ? "（配信には非表示中）" : ""; $("hint").hidden = !msg; $("hint").textContent = msg; }
+  }
+
+  // 操作画面のプレビュー（iframe）では自分で接続せず、操作画面から postMessage で受け取る
+  // （ブラウザは同じサーバーへの同時接続が 6 本までのため）
+  function events() {
+    if (!(preview && window.parent !== window)) return new EventSource("/events");
+    var hs = {};
+    window.addEventListener("message", function (ev) {
+      var d = ev.data;
+      if (ev.origin !== location.origin || !d || d.type !== "sortie-sse" || !hs[d.event]) return;
+      hs[d.event]({ data: d.data });
+    });
+    return { addEventListener: function (n, fn) { hs[n] = fn; } };
+  }
+  var es = events();
+  es.addEventListener("raffle", function (ev) {
+    var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+    if (d && d.raffle && d.raffle.list) render(d.raffle.list);
+  });
+})();
+</script>
+</body>
+</html>

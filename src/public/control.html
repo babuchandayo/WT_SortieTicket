@@ -258,6 +258,21 @@
   .tm-cands li .tag { font-size: 11px; color: var(--gauge); white-space: nowrap; }
   .tm-cands li.dup input[type=text] { opacity: .5; }
   .tpreview-wrap { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; height: 220px; }
+  /* 抽選会 */
+  .rf-pv { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; height: 220px; }
+  .rf-pv iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+  .rf-last { font-size: 15px; }
+  .rf-last b { color: var(--gauge); font-size: 18px; }
+  textarea { font: inherit; color: var(--text); background: #12151a; border: 1px solid #3a4350; border-radius: 7px; padding: 6px 8px; width: 100%; resize: vertical; }
+  .rf-entries { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 4px; max-height: 360px; overflow: auto; }
+  .rf-entries li { display: flex; align-items: center; gap: 4px; padding: 3px 4px 3px 8px; background: #232933; border-radius: 6px; border-left: 4px solid var(--ok); min-width: 0; }
+  .rf-entries li.won { border-left-color: #6b7280; opacity: .6; }
+  .rf-entries li .nm { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+  .rf-entries li button { padding: 1px 6px; font-size: 11px; flex: none; }
+  .rf-log { list-style: none; margin: 8px 0 0; padding: 0; max-height: 260px; overflow: auto; font-size: 13px; }
+  .rf-log li { display: grid; grid-template-columns: 13em 1fr auto; gap: 8px; padding: 4px 6px; border-bottom: 1px solid #262c35; }
+  .rf-log li .t { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
+  .rf-log li .pz { color: var(--gauge); }
   .tpreview-wrap iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
 </style>
 </head>
@@ -275,6 +290,7 @@
     <button role="tab" id="tabBtn-promo" aria-controls="tab-promo" aria-selected="false">告知スライド</button>
     <button role="tab" id="tabBtn-slot" aria-controls="tab-slot" aria-selected="false">スロット告知</button>
     <button role="tab" id="tabBtn-teams" aria-controls="tab-teams" aria-selected="false">組み分け</button>
+    <button role="tab" id="tabBtn-raffle" aria-controls="tab-raffle" aria-selected="false">抽選会</button>
   </nav>
 
   <div class="tabpanel" id="tab-rank" role="tabpanel">
@@ -606,6 +622,87 @@
       <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1920 / 高さ 1080（画面全体）。背景は透過です。</p>
     </section>
   </div>
+  <div class="tabpanel" id="tab-raffle" role="tabpanel" hidden>
+    <section>
+      <div class="spin-row">
+        <button class="spin-btn" id="rfSpin">🎄 回す</button>
+        <span class="muted grow" id="rfInfo"></span>
+        <button class="toggle" id="rfOn"></button>
+      </div>
+      <p class="rf-last" style="margin:8px 0 0" id="rfLast"></p>
+    </section>
+
+    <section>
+      <h2>景品（固定。配信に常に表示）</h2>
+      <input type="text" id="rfPrize" maxlength="40" placeholder="例: Steamギフト 3000円" style="width:100%">
+    </section>
+
+    <section>
+      <h2>プレビュー（配信に映る見た目。「回す」もここに映ります。音はプレビューでは鳴りません）</h2>
+      <div class="rf-pv" id="rfPvWrap"><iframe id="rfPreview" src="/raffle?preview" title="抽選会のプレビュー"></iframe></div>
+    </section>
+
+    <section>
+      <div class="row" style="margin-bottom:6px"><h2 style="margin:0">参加者 <span id="rfCount"></span></h2><span class="grow"></span>
+        <button id="rfResetWon">当選済みを全員戻す</button>
+        <button class="warn" id="rfClear">全員削除</button>
+      </div>
+      <textarea id="rfPaste" rows="4" placeholder="1 行に 1 人ずつ名前を貼り付けて「追加」（同じ名前は 1 人にまとめます）"></textarea>
+      <div class="row" style="margin-top:6px">
+        <button class="primary" id="rfAdd">追加</button>
+        <button id="rfReplace">入れ替え（今の参加者を消してこの内容にする）</button>
+      </div>
+      <ol class="rf-entries" id="rfEntries"></ol>
+      <p class="muted" style="margin:6px 0 0">当選した人はグレーになり、次から抽選に入りません（円盤にはグレーのマスで残ります）。「戻す」で抽選対象に戻せます。名前はダブルクリックで修正できます。</p>
+    </section>
+
+    <section>
+      <div class="row" style="margin-bottom:6px"><h2 style="margin:0">抽選ログ <span id="rfLogN"></span></h2><span class="grow"></span>
+        <button id="rfLogCopy">テキストでコピー</button>
+        <button class="warn" id="rfLogClear">ログを消す</button>
+      </div>
+      <ol class="rf-log" id="rfLog"></ol>
+      <p class="muted" style="margin:6px 0 0">回すたびに「時刻・名前・景品」を記録します。アプリでは設定フォルダの <code>raffle-log.txt</code> にも追記されます（「ログを消す」でもファイルは消えません）。</p>
+    </section>
+
+    <section>
+      <div class="row" style="margin-bottom:6px"><h2 style="margin:0">当選者リスト（手入力で表示）</h2><span class="grow"></span>
+        <button class="toggle" id="rfListShow"></button>
+      </div>
+      <div class="ed-grid">
+        <label for="rfListTitle">タイトル</label><input type="text" id="rfListTitle" maxlength="30">
+        <span class="lab2">中身</span>
+        <div>
+          <textarea id="rfListText" rows="8" placeholder="1 行に 1 人。景品も出すときは「名前 ／ 景品」かタブで区切る"></textarea>
+          <div class="row" style="margin-top:6px"><button id="rfListFromLog">ログから下書きを作る</button><span class="muted">今の中身は上書きされます</span></div>
+        </div>
+      </div>
+      <h2 style="margin:10px 0 6px">リストのプレビュー</h2>
+      <div class="rf-pv" id="rfLpvWrap"><iframe id="rfListPreview" src="/raffle-list?preview" title="当選者リストのプレビュー"></iframe></div>
+    </section>
+
+    <section>
+      <h2>回し方・音</h2>
+      <div class="ed-grid">
+        <span class="lab2">回っている時間</span>
+        <div class="row"><span class="stepper"><button data-rfset="spinSec:-1">−</button><output id="rfSpinSec"></output><button data-rfset="spinSec:1">＋</button></span></div>
+        <span class="lab2">効果音</span>
+        <div class="row"><button class="toggle" id="rfSound"></button><button class="toggle" id="rfCheer"></button></div>
+        <span class="lab2">音量</span>
+        <div class="row"><span class="stepper"><button data-rfset="volume:-10">−</button><output id="rfVol"></output><button data-rfset="volume:10">＋</button></span></div>
+        <span class="lab2">ホットキー（回す）</span>
+        <div class="row"><input class="hk-in" id="rfHk" readonly style="max-width:180px"><span class="hk-st" id="rfHkSt"></span></div>
+      </div>
+      <p class="muted" style="margin:8px 0 0" id="rfHkHelp">ホットキーは欄をクリックして新しいキーを押すと変更できます（Esc で中止、Backspace で割り当てなし）。音は OBS のブラウザソースで鳴ります（OBS の音声ミキサーに出すには、ソースの「OBS で音声を制御する」をオン）。効果音は freesound.org の CC0 音源です。</p>
+    </section>
+
+    <section>
+      <h2>オーバーレイ URL</h2>
+      <div class="row" style="margin-bottom:6px"><span class="muted" style="width:6em">ルーレット</span><span class="url grow" id="rfUrl"></span><button class="primary" data-rfcopy="rfUrl">コピー</button></div>
+      <div class="row"><span class="muted" style="width:6em">当選者リスト</span><span class="url grow" id="rfListUrl"></span><button class="primary" data-rfcopy="rfListUrl">コピー</button></div>
+      <p class="muted" style="margin:8px 0 0">OBS のブラウザソースに貼り付けてください（「ローカルファイル」はチェックを外す）。どちらも幅 1920 / 高さ 1080（画面全体）。右側の枠以外は透過です。</p>
+    </section>
+  </div>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -650,6 +747,8 @@
   }
   // 他の操作画面（OBSドックなど）で変更されたら取り込む
   var es = new EventSource("/events");
+  // ブラウザは同じサーバーへの同時接続が 6 本までなので、抽選会のタブはこの接続を使い回す
+  window.sortieEvents = es;
   es.addEventListener("state", function (ev) {
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     setConn(true, "アプリと接続中");
@@ -928,7 +1027,7 @@
 
 
   // ==== タブ ====
-  var TABS = ["rank", "counter", "promo", "slot", "teams"];
+  var TABS = ["rank", "counter", "promo", "slot", "teams", "raffle"];
   var activeTab = TABS.indexOf(loadLocal("sortie-tab", "rank")) >= 0 ? loadLocal("sortie-tab", "rank") : "rank";
   function showTab(name) {
     activeTab = name;
@@ -937,7 +1036,7 @@
       $("tabBtn-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
     saveLocal("sortie-tab", name);
-    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (window.sortieTeamsFit) window.sortieTeamsFit();
+    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (name === "raffle") { if (window.sortieRaffleFit) window.sortieRaffleFit(); } else if (window.sortieTeamsFit) window.sortieTeamsFit();
   }
   TABS.forEach(function (t) { $("tabBtn-" + t).onclick = function () { showTab(t); }; });
 
@@ -1074,6 +1173,7 @@
       }
       if (slot && slot.settings.hotkey === a.accel) { toast(a.accel + " はスロット告知に割り当て済みです"); return; }
       if (window.sortieTeamsHotkey === a.accel) { toast(a.accel + " は組み分けに割り当て済みです"); return; }
+      if (window.sortieRaffleHotkey === a.accel) { toast(a.accel + " は抽選会に割り当て済みです"); return; }
       csettings(function (st) { st.hotkeys[name] = a.accel; });
       inp.blur();
     });
@@ -1756,6 +1856,7 @@
       var ck = counter ? counter.settings.hotkeys : {};
       for (var k in ck) if (ck[k] === a.accel) { toast(a.accel + " は勝敗カウンターに割り当て済みです"); return; }
       if (window.sortieTeamsHotkey === a.accel) { toast(a.accel + " は組み分けに割り当て済みです"); return; }
+      if (window.sortieRaffleHotkey === a.accel) { toast(a.accel + " は抽選会に割り当て済みです"); return; }
       sCommit(function (p) { p.settings.hotkey = a.accel; });
       inp.blur();
     });
@@ -1906,5 +2007,6 @@
 </script>
 <script src="/teams-ocr.js"></script>
 <script src="/teams-control.js"></script>
+<script src="/raffle-control.js"></script>
 </body>
 </html>

@@ -28,6 +28,14 @@
 //   PUT  /api/teams               … 組み分けの更新（操作画面から）
 //   POST /api/teams/toggle        … 表示/非表示の切り替え（{ visible } で指定、なければ反転）
 //   POST /api/teams/shuffle       … ランダムに振り分ける（固定の人は動かさない）
+//   GET  /raffle                  … 抽選会（名前ルーレット）のオーバーレイ
+//   GET  /raffle-list             … 抽選会の当選者リスト（手入力）のオーバーレイ
+//   GET  /api/raffle              … 抽選会の現在の状態
+//   PUT  /api/raffle              … 抽選会の更新（参加者・景品・リスト・設定。当選とログはサーバーが持つ方を使う）
+//   POST /api/raffle/spin         … ルーレットを回す（結果はサーバーが抽選し、当選者を除外してログに残す）
+//   POST /api/raffle/won          … 当選済みの取り消し／付け直し（{ id, won } または { all: false }）
+//   POST /api/raffle/log/clear    … ログを消す（テキストのログファイルは残す）
+//   POST /api/raffle/list         … 当選者リストの表示/非表示（{ visible } で指定、なければ反転）
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
@@ -38,6 +46,7 @@ const { sanitizeCounter, sanitizeCounterSettings, defaultCounter, applyAction } 
 const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PROMO_LIMITS } = require("./promo");
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
 const { sanitizeTeams, defaultTeams, shuffleTeams } = require("./teams");
+const { sanitizeRaffle, defaultRaffle, pickWinner, applyWin, logLine } = require("./raffle");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -51,6 +60,7 @@ const MIME = {
   ".webp": "image/webp",
   ".svg": "image/svg+xml",
   ".ico": "image/x-icon",
+  ".mp3": "audio/mpeg",
 };
 
 // root 配下にあるファイルだけを返す（パスの抜け出しを防ぐ）
@@ -103,6 +113,13 @@ function createServer(opts) {
   if (teamsFile) {
     try { teams = sanitizeTeams(JSON.parse(fs.readFileSync(teamsFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  const raffleFile = opts.dataDir ? path.join(opts.dataDir, "raffle.json") : null;
+  const raffleLogFile = opts.dataDir ? path.join(opts.dataDir, "raffle-log.txt") : null;
+  let rrev = 0;
+  let raffle = defaultRaffle();
+  if (raffleFile) {
+    try { raffle = sanitizeRaffle(JSON.parse(fs.readFileSync(raffleFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
   // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライドとスロット告知で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
@@ -132,6 +149,7 @@ function createServer(opts) {
   function persistSlot() { saveLater(slotFile, () => slot); }
   function persistSubs() { saveLater(subsFile, () => subs); }
   function persistTeams() { saveLater(teamsFile, () => teams); }
+  function persistRaffle() { saveLater(raffleFile, () => raffle); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
@@ -139,6 +157,7 @@ function createServer(opts) {
   function promoPayload() { return JSON.stringify({ rev: prev, promo }); }
   function subsPayload() { return JSON.stringify({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()), now: Date.now() }); }
   function teamsPayload() { return JSON.stringify({ rev: trev, teams }); }
+  function rafflePayload() { return JSON.stringify({ rev: rrev, raffle, spin: raffleSpin, now: Date.now() }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
@@ -221,6 +240,47 @@ function createServer(opts) {
     return v;
   }
 
+  // ---- 抽選会（名前ルーレット） ----
+  // 抽選はサーバーで行い、結果をすべてのオーバーレイ（OBS・プレビュー）に同じものとして配る。
+  // 回した時点で当選者を除外してログに残す（止まるまでの間に操作画面を触っても結果は変わらない）
+  let raffleSpin = null;   // { seq, id, name, prize, offset, at, spinMs, wheel: [{ id, name, won }] }（直近に回したとき。保存はしない）
+  let raffleSeq = 0;
+  const raffleListeners = new Set();
+  function setRaffle(next) {
+    const hotkeyChanged = next.settings.hotkey !== raffle.settings.hotkey;
+    raffle = next; rrev++;
+    persistRaffle();
+    sendAll("raffle", rafflePayload());
+    for (const fn of raffleListeners) { try { fn(raffle, { hotkeyChanged }); } catch (e) { /* 通知先の不具合で止めない */ } }
+  }
+  function raffleSpinning() { return !!(raffleSpin && Date.now() < raffleSpin.at + raffleSpin.spinMs); }
+  // 回す。回っている最中・配信オフ・残りなしのときは null
+  function spinRaffle(rnd) {
+    if (!raffle.settings.on || raffleSpinning()) return null;
+    const w = pickWinner(raffle, rnd);
+    if (!w) return null;
+    const at = Date.now();
+    raffleSpin = {
+      seq: ++raffleSeq, id: w.id, name: w.name, prize: raffle.prize, offset: w.offset, at, spinMs: raffle.settings.spinSec * 1000,
+      wheel: raffle.entries.map((e) => ({ id: e.id, name: e.name, won: e.won })),   // 回す前の円盤（当選者はまだ色付き）
+    };
+    const next = applyWin(raffle, w.id, at);
+    if (raffleLogFile) {
+      try {
+        fs.mkdirSync(path.dirname(raffleLogFile), { recursive: true });
+        fs.appendFileSync(raffleLogFile, logLine(next.log[next.log.length - 1]) + "\n");
+      } catch (e) { /* ログが書けなくても抽選は止めない */ }
+    }
+    sendAll("raffle-spin", JSON.stringify(raffleSpin));
+    setRaffle(next);
+    return raffleSpin;
+  }
+  function toggleRaffleList(visible) {
+    const v = typeof visible === "boolean" ? visible : !raffle.list.visible;
+    setRaffle(Object.assign({}, raffle, { list: Object.assign({}, raffle.list, { visible: v }) }));
+    return v;
+  }
+
   // ---- 登録者カウンター ----
   const subsListeners = new Set();
   let lastStatus = "";
@@ -291,6 +351,7 @@ function createServer(opts) {
       res.write("event: slot\ndata: " + slotPayload() + "\n\n");
       res.write("event: subs\ndata: " + subsPayload() + "\n\n");
       res.write("event: teams\ndata: " + teamsPayload() + "\n\n");
+      res.write("event: raffle\ndata: " + rafflePayload() + "\n\n");
       clients.add(res);
       req.on("close", () => clients.delete(res));
       return;
@@ -405,6 +466,61 @@ function createServer(opts) {
         send(res, 200, teamsPayload(), "application/json");
       });
     }
+    if (p === "/api/raffle") {
+      if (req.method === "GET") return send(res, 200, rafflePayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          let next;
+          try { next = sanitizeRaffle(j.raffle); } catch (e) { return send(res, 400, "bad request"); }
+          // 当選済み・ログ・リストの表示/非表示はサーバーが持つ方を使う（操作画面の古い値で上書きしない）
+          const won = new Set(raffle.entries.filter((e) => e.won).map((e) => e.id));
+          next.entries = next.entries.map((e) => Object.assign(e, { won: won.has(e.id) }));
+          next.log = raffle.log;
+          next.list.visible = raffle.list.visible;
+          setRaffle(next);
+          send(res, 200, JSON.stringify({ rev: rrev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
+    if (p === "/api/raffle/spin") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, () => {
+        if (!raffle.settings.on) return send(res, 409, "off");
+        if (raffleSpinning()) return send(res, 409, "spinning");
+        const r = spinRaffle();
+        if (!r) return send(res, 409, "no entries");
+        send(res, 200, JSON.stringify(r), "application/json");
+      });
+    }
+    if (p === "/api/raffle/won") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        if (!j || typeof j !== "object") return send(res, 400, "bad request");
+        let entries;
+        if (j.all === false) entries = raffle.entries.map((e) => Object.assign({}, e, { won: false }));
+        else {
+          if (typeof j.id !== "string" || typeof j.won !== "boolean" || !raffle.entries.some((e) => e.id === j.id)) return send(res, 400, "bad request");
+          entries = raffle.entries.map((e) => (e.id === j.id ? Object.assign({}, e, { won: j.won }) : e));
+        }
+        setRaffle(Object.assign({}, raffle, { entries }));
+        send(res, 200, JSON.stringify({ rev: rrev }), "application/json");
+      });
+    }
+    if (p === "/api/raffle/log/clear") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, () => {
+        setRaffle(Object.assign({}, raffle, { log: [] }));
+        send(res, 200, JSON.stringify({ rev: rrev }), "application/json");
+      });
+    }
+    if (p === "/api/raffle/list") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const v = toggleRaffleList(j ? j.visible : undefined);
+        send(res, 200, JSON.stringify({ rev: rrev, visible: v }), "application/json");
+      });
+    }
     if (p === "/api/subs") {
       if (req.method === "GET") return send(res, 200, subsPayload(), "application/json");
       if (req.method === "PUT") {
@@ -483,6 +599,8 @@ function createServer(opts) {
     }
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
     if (p === "/teams") return serveFile(res, path.join(publicDir, "teams.html"));
+    if (p === "/raffle") return serveFile(res, path.join(publicDir, "raffle.html"));
+    if (p === "/raffle-list") return serveFile(res, path.join(publicDir, "raffle-list.html"));
     if (p === "/slot") return serveFile(res, path.join(publicDir, "slot.html"));
     if (p === "/" || p === "/overlay") return serveFile(res, path.join(publicDir, "overlay.html"));
     if (p === "/control") return serveFile(res, path.join(publicDir, "control.html"));
@@ -504,6 +622,10 @@ function createServer(opts) {
     getTeams: () => ({ rev: trev, teams }),
     toggleTeams,
     onTeamsChange(fn) { teamsListeners.add(fn); return () => teamsListeners.delete(fn); },
+    getRaffle: () => ({ rev: rrev, raffle, spin: raffleSpin }),
+    spinRaffle,
+    toggleRaffleList,
+    onRaffleChange(fn) { raffleListeners.add(fn); return () => raffleListeners.delete(fn); },
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },

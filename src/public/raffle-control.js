@@ -75,6 +75,9 @@
       var won = {}; d.raffle.entries.forEach(function (e) { won[e.id] = e.won; });
       raffle.entries.forEach(function (e) { if (e.id in won) e.won = won[e.id]; });
       raffle.log = d.raffle.log; raffle.list.visible = d.raffle.list.visible;
+      var given = {}; d.raffle.prizes.forEach(function (x) { given[x.id] = x.given; });
+      raffle.prizes.forEach(function (x) { if (x.id in given) x.given = Math.min(x.count, given[x.id]); });
+      raffle.current = d.raffle.current;
     }
     receive(d);
   });
@@ -83,7 +86,7 @@
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     spin = d; drawTop();
     // 止まったら結果とログを出す（止まる前に操作画面で結果が見えないように）
-    setTimeout(function () { drawTop(); drawLog(); drawEntries(); }, d.spinMs + 100);
+    setTimeout(function () { drawTop(); drawLog(); drawEntries(); drawPrizes(); }, d.spinMs + 100);
   });
 
   // ---- 表示 ----
@@ -97,10 +100,12 @@
     var b = $("rfOn");
     b.classList.toggle("on", st.on);
     b.textContent = st.on ? "配信に表示: オン" : "配信に表示: オフ";
-    $("rfInfo").textContent = "抽選対象 " + left + " 人" + (st.hotkey ? "　ホットキー " + st.hotkey : "");
+    var cp = raffle.prizes.filter(function (x) { return x.id === raffle.current; })[0];
+    $("rfInfo").textContent = "抽選対象 " + left + " 人" + (raffle.prizes.length ? "　次の景品: " + (cp ? cp.name : "なし（残っていません）") : "") + (st.hotkey ? "　ホットキー " + st.hotkey : "");
     var sb = $("rfSpin");
     sb.classList.toggle("busy", spinning());
-    sb.disabled = spinning() || !left || !st.on;
+    var noPrize = raffle.prizes.length > 0 && !raffle.current && !spinning();
+    sb.disabled = spinning() || !left || !st.on || noPrize;
     var last = $("rfLast");
     if (spinning()) last.innerHTML = "回転中…";
     else if (spin) last.innerHTML = "当選: <b>" + esc(spin.name) + "</b>" + (spin.prize ? "　景品: " + esc(spin.prize) : "");
@@ -128,12 +133,31 @@
       return '<li><span class="t">' + timeText(x.at) + '</span><span>' + esc(x.name) + '</span><span class="pz">' + esc(x.prize || "（景品なし）") + "</span></li>";
     }).join("") || '<li class="muted" style="display:block">まだ抽選していません</li>';
   }
+  function drawPrizes() {
+    if (!raffle) return;
+    var ol = $("rfPrizes");
+    if (ol.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // 入力中は作り直さない
+    // 回っている間は、回したときの景品を「今」として、当たった分はまだ減らさずに見せる
+    var sp = spinning() ? spin : null;
+    var cur = sp ? sp.prizeId : raffle.current;
+    var n = raffle.prizes.length;
+    ol.innerHTML = raffle.prizes.map(function (x, i) {
+      var given = sp && x.id === sp.prizeId ? Math.max(0, x.given - 1) : x.given;
+      var left = x.count - given;
+      return '<li data-pz="' + x.id + '" class="' + (x.id === cur ? "cur" : left <= 0 ? "done" : "") + '">' +
+        '<button class="curb" data-pzop="cur" title="次にこの景品を回す">▶</button>' +
+        '<input type="text" maxlength="40" data-pzname value="' + esc(x.name) + '" placeholder="景品の名前">' +
+        '<span class="lab">個数</span><span class="stepper"><button data-pzop="count:-1">−</button><output>' + x.count + '</output><button data-pzop="count:1">＋</button></span>' +
+        '<span class="lab">残り</span><span class="stepper"><button data-pzop="left:-1">−</button><output>' + Math.max(0, left) + '</output><button data-pzop="left:1">＋</button></span>' +
+        '<button data-pzop="up"' + (i ? "" : " disabled") + ' title="上へ">▲</button><button data-pzop="down"' + (i < n - 1 ? "" : " disabled") + ' title="下へ">▼</button>' +
+        '<button data-pzop="del" title="削除">✕</button></li>';
+    }).join("") || '<li class="muted" style="display:block">景品がありません（なしでも回せます。その場合ログの景品は空になります）</li>';
+  }
   function setVal(id, v) { var e = $(id); if (document.activeElement !== e && e.value !== v) e.value = v; }
   function render() {
     if (!raffle) return;
     var st = raffle.settings;
-    drawTop(); drawEntries(); drawLog();
-    setVal("rfPrize", raffle.prize);
+    drawTop(); drawEntries(); drawLog(); drawPrizes();
     setVal("rfListTitle", raffle.list.title);
     setVal("rfListText", raffle.list.text);
     var ls = $("rfListShow");
@@ -167,14 +191,49 @@
     (function wait() {
       if (inflight) { setTimeout(wait, 50); return; }
       post("/api/raffle/spin", {}).catch(function (e) {
-        toast(e.message === "no entries" ? "抽選できる人がいません（全員当選済みか、参加者がいません）" : e.message === "off" ? "「配信に表示」がオフです" : e.message === "spinning" ? "回転中です" : "回せませんでした");
+        toast(e.message === "no entries" ? "抽選できる人がいません（全員当選済みか、参加者がいません）" : e.message === "no prizes" ? "景品が残っていません（個数か残りを増やしてください）" : e.message === "off" ? "「配信に表示」がオフです" : e.message === "spinning" ? "回転中です" : "回せませんでした");
       }).then(drawTop);
     })();
   };
   $("rfOn").onclick = function () { commit(function (r) { r.settings.on = !r.settings.on; }); };
 
   // ---- 景品 ----
-  $("rfPrize").addEventListener("input", function () { var v = $("rfPrize").value; commitLater(function (r) { r.prize = clean(v); }); });
+  function pzById(r, id) { return r.prizes.filter(function (x) { return x.id === id; })[0]; }
+  $("rfPzAdd").onclick = function () {
+    if (!raffle) return;
+    if (raffle.prizes.length >= 12) { toast("景品は 12 種類までです"); return; }
+    var id = "p" + uid();
+    commit(function (r) { r.prizes.push({ id: id, name: "景品 " + (r.prizes.length + 1), count: 1, given: 0 }); if (!r.current) r.current = id; });
+    var inp = document.querySelector('#rfPrizes [data-pz="' + id + '"] input');
+    if (inp) { inp.focus(); inp.select(); }
+  };
+  $("rfPrizes").addEventListener("input", function (ev) {
+    var t = ev.target; if (!t.hasAttribute("data-pzname")) return;
+    var id = t.closest("li").dataset.pz, v = clean(t.value);
+    if (!v) return;   // 空のままでは保存しない（消すときは ✕）
+    commitLater(function (r) { var x = pzById(r, id); if (x) x.name = v; });
+  });
+  $("rfPrizes").addEventListener("focusout", function () { setTimeout(drawPrizes, 0); });
+  $("rfPrizes").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-pzop]"); if (!b || !raffle) return;
+    var id = b.closest("li").dataset.pz, op = b.dataset.pzop;
+    if (spinning() && op !== "up" && op !== "down") { toast("回転中です。止まってから操作してください"); return; }
+    var x = pzById(raffle, id); if (!x) return;
+    if (op === "left:-1" || op === "left:1") {
+      var g = x.given + (op === "left:1" ? -1 : 1);
+      post("/api/raffle/prize", { id: id, given: Math.max(0, Math.min(x.count, g)) }).catch(function () { toast("変更できませんでした"); });
+      return;
+    }
+    commit(function (r) {
+      var i = r.prizes.indexOf(pzById(r, id)), p = r.prizes[i];
+      if (op === "cur") r.current = id;
+      else if (op === "count:-1") { p.count = Math.max(1, p.count - 1); p.given = Math.min(p.given, p.count); }
+      else if (op === "count:1") p.count = Math.min(99, p.count + 1);
+      else if (op === "up" && i > 0) { r.prizes.splice(i, 1); r.prizes.splice(i - 1, 0, p); }
+      else if (op === "down" && i < r.prizes.length - 1) { r.prizes.splice(i, 1); r.prizes.splice(i + 1, 0, p); }
+      else if (op === "del") { r.prizes.splice(i, 1); if (r.current === id) r.current = null; }
+    });
+  });
 
   // ---- 参加者 ----
   function parseNames(text) { return String(text).split(/\r?\n/).map(clean).filter(Boolean); }

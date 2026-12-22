@@ -1,7 +1,8 @@
 "use strict";
 // 抽選会（名前ルーレット）の状態と検査。
 // 参加者の名前を円盤に並べ、サーバーで 1 人を抽選する。一度当たった人は won になり、次からは抽選に入らない
-// （円盤にはグレーのマスとして残る）。景品は固定の 1 つを常に表示する。
+// （円盤にはグレーのマスとして残る）。景品は複数種類を個数付きで持ち、配信には縦に並べて常に表示する。
+// 回すときは「今の景品」（current。なくなったら次に残っている景品）を当てる。
 // 抽選のたびに「時刻・名前・景品」をログに残す（raffle.json と、テキストの raffle-log.txt）。
 // 抽選後に出す「当選者リスト」は、人が手で入力した文字をそのまま表示する（ログから下書きを作ることもできる）。
 
@@ -12,6 +13,8 @@ const LIMITS = {
   name: 40,
   prize: 40,
   maxLog: 1000,
+  maxPrizes: 12,
+  maxCount: 99,
   listTitle: 30,
   listText: 6000,
   listLines: 60,
@@ -32,7 +35,8 @@ function defaultRaffleSettings() {
 function defaultRaffle() {
   return {
     entries: [],          // { id, name, won }
-    prize: "",
+    prizes: [],           // { id, name, count, given }（上から順。given = 当たった数）
+    current: null,        // 次に回す景品の id
     log: [],              // { at, name, prize }（古い順）
     list: { visible: false, title: "当選者一覧", text: "" },
     settings: defaultRaffleSettings(),
@@ -87,9 +91,24 @@ function sanitizeRaffle(p) {
     .map((l) => ({ at: Math.round(l.at), name: line(l.name, LIMITS.name), prize: line(l.prize, LIMITS.prize) }))
     .slice(-LIMITS.maxLog);
   const li = p.list && typeof p.list === "object" ? p.list : {};
+  const seenP = new Set();
+  let prizes = [];
+  for (const x of Array.isArray(p.prizes) ? p.prizes : []) {
+    if (!x || typeof x !== "object") continue;
+    const id = cleanId(x.id), name = line(x.name, LIMITS.prize);
+    if (!id || !name || seenP.has(id)) continue;
+    seenP.add(id);
+    const count = int(x.count, 1, LIMITS.maxCount, 1);
+    prizes.push({ id, name, count, given: int(x.given, 0, count, 0) });
+    if (prizes.length >= LIMITS.maxPrizes) break;
+  }
+  // 前の版（景品 1 つの prize）から
+  if (!Array.isArray(p.prizes) && line(p.prize, LIMITS.prize)) prizes = [{ id: "p1", name: line(p.prize, LIMITS.prize), count: 1, given: 0 }];
+  const current = typeof p.current === "string" && prizes.some((x) => x.id === p.current) ? p.current : null;
   return {
     entries,
-    prize: line(p.prize, LIMITS.prize),
+    prizes,
+    current: nextPrizeId({ prizes, current }),
     log,
     list: {
       visible: li.visible === true,
@@ -103,6 +122,16 @@ function sanitizeRaffle(p) {
 // まだ当たっていない人
 function remaining(r) { return r.entries.filter((e) => !e.won); }
 
+// 次に回す景品の id。current が残っていればそれ、なければ上から順に残っているもの。全部なくなったら null
+function nextPrizeId(r) {
+  const left = (x) => x.given < x.count;
+  const cur = r.prizes.find((x) => x.id === r.current);
+  if (cur && left(cur)) return cur.id;
+  const n = r.prizes.find(left);
+  return n ? n.id : null;
+}
+function currentPrize(r) { const id = nextPrizeId(r); return r.prizes.find((x) => x.id === id) || null; }
+
 // 1 人を抽選する。当選者がいなければ null。
 // offset は止まる位置のずれ（マスの幅に対する割合、-0.35〜0.35）。毎回ど真ん中に止まると作り物っぽいため
 function pickWinner(r, rnd) {
@@ -114,13 +143,17 @@ function pickWinner(r, rnd) {
   return { id: w.id, name: w.name, offset };
 }
 
-// 抽選の結果を反映した次の状態（当選者を won にし、ログに足す）
+// 抽選の結果を反映した次の状態（当選者を won にし、今の景品を 1 つ減らし、ログに足す）
 function applyWin(r, id, at) {
   const e = r.entries.find((x) => x.id === id);
   if (!e) return r;
+  const pz = currentPrize(r);
   const entries = r.entries.map((x) => (x.id === id ? Object.assign({}, x, { won: true }) : x));
-  const log = r.log.concat([{ at, name: e.name, prize: r.prize }]).slice(-LIMITS.maxLog);
-  return Object.assign({}, r, { entries, log });
+  const prizes = r.prizes.map((x) => (pz && x.id === pz.id ? Object.assign({}, x, { given: x.given + 1 }) : x));
+  const log = r.log.concat([{ at, name: e.name, prize: pz ? pz.name : "" }]).slice(-LIMITS.maxLog);
+  const next = Object.assign({}, r, { entries, prizes, log });
+  next.current = nextPrizeId(Object.assign({}, next, { current: pz ? pz.id : r.current }));
+  return next;
 }
 
 function pad(n) { return String(n).padStart(2, "0"); }
@@ -139,5 +172,5 @@ function splitListLine(s) {
 
 module.exports = {
   LIMITS, defaultRaffle, defaultRaffleSettings, sanitizeRaffle, sanitizeRaffleSettings,
-  remaining, pickWinner, applyWin, logLine, timeText, splitListLine,
+  remaining, nextPrizeId, currentPrize, pickWinner, applyWin, logLine, timeText, splitListLine,
 };

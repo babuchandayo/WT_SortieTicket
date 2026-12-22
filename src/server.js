@@ -23,6 +23,11 @@
 //   PUT  /api/subs                … 登録者カウンターの設定（取り方・手入力の数・目標）
 //   POST /api/subs/reading        … Chrome 拡張機能から、YouTube Studio に表示されている登録者数を受け取る
 //   POST /api/subs/base           … 増加数の基準を今の数にする
+//   GET  /teams                   … 組み分け（★/✚チーム）のオーバーレイ
+//   GET  /api/teams               … 組み分けの現在の状態
+//   PUT  /api/teams               … 組み分けの更新（操作画面から）
+//   POST /api/teams/toggle        … 表示/非表示の切り替え（{ visible } で指定、なければ反転）
+//   POST /api/teams/shuffle       … ランダムに振り分ける（固定の人は動かさない）
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
@@ -32,6 +37,7 @@ const { sanitizeState, defaultState } = require("./state");
 const { sanitizeCounter, sanitizeCounterSettings, defaultCounter, applyAction } = require("./counter");
 const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PROMO_LIMITS } = require("./promo");
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
+const { sanitizeTeams, defaultTeams, shuffleTeams } = require("./teams");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -91,6 +97,12 @@ function createServer(opts) {
   if (subsFile) {
     try { subs = sanitizeSubs(JSON.parse(fs.readFileSync(subsFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  const teamsFile = opts.dataDir ? path.join(opts.dataDir, "teams.json") : null;
+  let trev = 0;
+  let teams = defaultTeams();
+  if (teamsFile) {
+    try { teams = sanitizeTeams(JSON.parse(fs.readFileSync(teamsFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
   // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライドとスロット告知で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
@@ -119,12 +131,14 @@ function createServer(opts) {
   function persistPromo() { saveLater(promoFile, () => promo); }
   function persistSlot() { saveLater(slotFile, () => slot); }
   function persistSubs() { saveLater(subsFile, () => subs); }
+  function persistTeams() { saveLater(teamsFile, () => teams); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
   function counterPayload() { return JSON.stringify({ rev: crev, counter }); }
   function promoPayload() { return JSON.stringify({ rev: prev, promo }); }
   function subsPayload() { return JSON.stringify({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()), now: Date.now() }); }
+  function teamsPayload() { return JSON.stringify({ rev: trev, teams }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
@@ -191,6 +205,21 @@ function createServer(opts) {
     }, Math.max(1000, every * 1000 - since));
   }
   scheduleAuto();
+
+  // ---- 組み分け ----
+  const teamsListeners = new Set();
+  function setTeams(next) {
+    const hotkeyChanged = next.settings.hotkey !== teams.settings.hotkey;
+    teams = next; trev++;
+    persistTeams();
+    sendAll("teams", teamsPayload());
+    for (const fn of teamsListeners) { try { fn(teams, { hotkeyChanged }); } catch (e) { /* 通知先の不具合で止めない */ } }
+  }
+  function toggleTeams(visible) {
+    const v = typeof visible === "boolean" ? visible : !teams.settings.visible;
+    setTeams({ members: teams.members, settings: Object.assign({}, teams.settings, { visible: v }) });
+    return v;
+  }
 
   // ---- 登録者カウンター ----
   const subsListeners = new Set();
@@ -261,6 +290,7 @@ function createServer(opts) {
       res.write("event: promo\ndata: " + promoPayload() + "\n\n");
       res.write("event: slot\ndata: " + slotPayload() + "\n\n");
       res.write("event: subs\ndata: " + subsPayload() + "\n\n");
+      res.write("event: teams\ndata: " + teamsPayload() + "\n\n");
       clients.add(res);
       req.on("close", () => clients.delete(res));
       return;
@@ -346,6 +376,35 @@ function createServer(opts) {
         send(res, 200, JSON.stringify(r), "application/json");
       });
     }
+    if (p === "/api/teams") {
+      if (req.method === "GET") return send(res, 200, teamsPayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          let next;
+          try { next = sanitizeTeams(j.teams); } catch (e) { return send(res, 400, "bad request"); }
+          // 表示/非表示は toggle（ボタン・ホットキー）だけで変える。操作画面の古い値で上書きしない
+          next.settings.visible = teams.settings.visible;
+          setTeams(next);
+          send(res, 200, JSON.stringify({ rev: trev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
+    if (p === "/api/teams/toggle") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const v = toggleTeams(j ? j.visible : undefined);
+        send(res, 200, JSON.stringify({ rev: trev, visible: v }), "application/json");
+      });
+    }
+    if (p === "/api/teams/shuffle") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, () => {
+        if (!teams.members.length) return send(res, 409, "no members");
+        setTeams(shuffleTeams(teams));
+        send(res, 200, teamsPayload(), "application/json");
+      });
+    }
     if (p === "/api/subs") {
       if (req.method === "GET") return send(res, 200, subsPayload(), "application/json");
       if (req.method === "PUT") {
@@ -423,6 +482,7 @@ function createServer(opts) {
       });
     }
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
+    if (p === "/teams") return serveFile(res, path.join(publicDir, "teams.html"));
     if (p === "/slot") return serveFile(res, path.join(publicDir, "slot.html"));
     if (p === "/" || p === "/overlay") return serveFile(res, path.join(publicDir, "overlay.html"));
     if (p === "/control") return serveFile(res, path.join(publicDir, "control.html"));
@@ -441,6 +501,9 @@ function createServer(opts) {
     getPromo: () => ({ rev: prev, promo }),
     getSlot: () => ({ rev: srev, slot, spin: lastSpin }),
     spinSlot,
+    getTeams: () => ({ rev: trev, teams }),
+    toggleTeams,
+    onTeamsChange(fn) { teamsListeners.add(fn); return () => teamsListeners.delete(fn); },
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },

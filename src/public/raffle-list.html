@@ -41,6 +41,8 @@
   .row { height: var(--row); background: var(--navy); padding: 0 22px; gap: 16px; }
   .row .no { font-family: "Oswald", var(--jp); font-weight: 700; font-size: calc(var(--fs) * .9); color: var(--gauge); min-width: 1.6em; text-align: right; -webkit-text-stroke: 5px rgba(10,12,16,.85); paint-order: stroke fill; }
   .row .nm { font-size: var(--fs); flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .head { height: var(--row); background: var(--gauge); padding: 0 22px; justify-content: center; }
+  .head .hn { font-size: calc(var(--fs) * .95); color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
   .row .pz { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--gauge); color: var(--navy); font-size: calc(var(--fs) * .7); padding: 2px 14px; transform: skewX(0); }
   .hint { position: absolute; left: 0; right: 0; bottom: 18px; text-align: center; font: 700 30px/1.4 var(--jp); color: rgba(255,255,255,.75); text-shadow: 0 2px 4px rgba(0,0,0,.6); }
 </style>
@@ -71,31 +73,57 @@
     var same = n > 1 && rows[0].prize && rows.every(function (r) { return r.prize === rows[0].prize; });
     $("allPrize").textContent = same ? "景品：" + rows[0].prize : "";
     $("allPrize").parentNode.style.display = same ? "" : "none";
-    // 1 列 10 行まで。人数が多いと列を増やし、行を小さくする
-    var perCol = n <= 10 ? Math.max(n, 1) : n <= 24 ? Math.ceil(n / 2) : Math.ceil(n / 3);
-    var cols = Math.max(1, Math.ceil(n / perCol));
-    var rowH = Math.max(34, Math.min(64, Math.floor((1080 - 60 - 112 - (same ? 74 : 0) - 60 - 60 - (perCol - 1) * 12) / perCol)));
+    // 景品が人によって違うときは、景品ごとに見出しを付けて縦に並べる（見出しの下にその景品の当選者）
+    var grouped = !same && rows.some(function (r) { return r.prize; });
+    var items = [];   // { head: 景品 } か { row, no }
+    if (grouped) {
+      var order = [], by = {};
+      rows.forEach(function (r) { if (!(r.prize in by)) { by[r.prize] = []; order.push(r.prize); } by[r.prize].push(r); });
+      var no = 0;
+      order.forEach(function (pz) {
+        if (pz) items.push({ head: pz });
+        by[pz].forEach(function (r) { items.push({ row: r, no: ++no, group: pz }); });
+      });
+    } else rows.forEach(function (r, i) { items.push({ row: r, no: i + 1 }); });
+    var u = items.length;
+    // 1 列 10 行まで。多いと列を増やし、行を小さくする
+    var perCol = u <= 10 ? Math.max(u, 1) : u <= 24 ? Math.ceil(u / 2) : Math.ceil(u / 3);
+    // 列に分ける。見出しが列の一番下に 1 つだけ残らないようにする
+    var colsItems = [[]];
+    items.forEach(function (it, k) {
+      var cur = colsItems[colsItems.length - 1];
+      var full = cur.length >= perCol || (it.head && cur.length >= perCol - 1 && k < u - 1);
+      if (full && cur.length) { cur = []; colsItems.push(cur); }
+      cur.push(it);
+    });
+    // 景品の途中で列が変わったら、次の列の先頭にも見出しを付ける
+    colsItems.forEach(function (c, i) { if (i && c[0] && c[0].group) c.unshift({ head: c[0].group + "（続き）" }); });
+    var cols = colsItems.length;
+    var maxRows = Math.max.apply(null, colsItems.map(function (c) { return c.length; }));
+    var rowH = Math.max(30, Math.min(64, Math.floor((1080 - 60 - 112 - (same ? 74 : 0) - 60 - 60 - (maxRows - 1) * 12) / maxRows)));
     var colW = cols === 1 ? 900 : cols === 2 ? 800 : 540;
     var root = document.documentElement.style;
     root.setProperty("--row", rowH + "px"); root.setProperty("--fs", Math.round(rowH * 0.5) + "px"); root.setProperty("--col", colW + "px");
     var box = $("cols"); box.textContent = "";
     box.style.display = n ? "" : "none";
-    for (var c = 0; c < cols; c++) {
+    colsItems.forEach(function (list) {
       var col = h("div", "col");
-      for (var i = c * perCol; i < Math.min(n, (c + 1) * perCol); i++) {
+      list.forEach(function (it) {
+        if (it.head) {
+          var hd = h("div", "p head"); hd.appendChild(h("span", "hn", it.head)); col.appendChild(hd); return;
+        }
         var r = h("div", "p row");
         var inner = h("span"); inner.style.cssText = "display:flex;align-items:center;gap:16px;width:100%;min-width:0";
-        inner.appendChild(h("span", "no", String(i + 1)));
-        inner.appendChild(h("span", "nm tx", rows[i].name));
-        if (rows[i].prize && !same) inner.appendChild(h("span", "pz", rows[i].prize));
+        inner.appendChild(h("span", "no", String(it.no)));
+        inner.appendChild(h("span", "nm tx", it.row.name));
         r.appendChild(inner);
         col.appendChild(r);
-      }
+      });
       box.appendChild(col);
-    }
+    });
     // 長い名前は欄に収まるまで文字を小さくする（それでも入らなければ … で切る）
     var fsPx = Math.round(rowH * 0.5);
-    box.querySelectorAll(".nm, .pz").forEach(function (nm) {
+    box.querySelectorAll(".nm, .hn").forEach(function (nm) {
       if (nm.scrollWidth > nm.clientWidth) nm.style.fontSize = Math.max(Math.round(fsPx * 0.55), Math.floor(fsPx * nm.clientWidth / nm.scrollWidth)) + "px";
     });
     $("stage").classList.toggle("show", !!list.visible);

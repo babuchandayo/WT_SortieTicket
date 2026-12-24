@@ -36,6 +36,13 @@
 //   POST /api/raffle/won          … 当選済みの取り消し／付け直し（{ id, won } または { all: false }）
 //   POST /api/raffle/log/clear    … ログを消す（テキストのログファイルは残す）
 //   POST /api/raffle/list         … 当選者リストの表示/非表示（{ visible } で指定、なければ反転）
+//   GET  /gallery                 … 画像表示（保存した画像・スライド）のオーバーレイ
+//   GET  /api/gallery             … 画像表示の現在の状態
+//   PUT  /api/gallery             … 画像表示の更新（並び・名前・設定。表示中の画像と表示/非表示はサーバーが持つ方を使う）
+//   POST /api/gallery/show        … 指定した画像を出す（{ id }）
+//   POST /api/gallery/step        … 前/次の画像を出す（{ dir: 1 | -1 }）
+//   POST /api/gallery/toggle      … 表示/非表示の切り替え（{ visible } で指定、なければ反転）
+//   画像のアップロードは告知スライドと同じ POST /api/promo/image、配信は /promo-img/<name>
 const http = require("http");
 const fs = require("fs");
 const os = require("os");
@@ -47,6 +54,7 @@ const { sanitizePromo, defaultPromo, imageExt, usedImages, IMAGE_RE, LIMITS: PRO
 const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot");
 const { sanitizeTeams, defaultTeams, shuffleTeams } = require("./teams");
 const { sanitizeRaffle, defaultRaffle, pickWinner, applyWin, logLine } = require("./raffle");
+const { sanitizeGallery, defaultGallery, showItem, stepItem, toggleGallery, usedGalleryImages } = require("./gallery");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -120,11 +128,18 @@ function createServer(opts) {
   if (raffleFile) {
     try { raffle = sanitizeRaffle(JSON.parse(fs.readFileSync(raffleFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
-  // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライドとスロット告知で同じフォルダを使う）
+  const galleryFile = opts.dataDir ? path.join(opts.dataDir, "gallery.json") : null;
+  let grev = 0;
+  let gallery = defaultGallery();
+  if (galleryFile) {
+    try { gallery = sanitizeGallery(JSON.parse(fs.readFileSync(galleryFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
+  // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライド・スロット告知・画像表示で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
     const used = usedImages(promo);
     for (const f of usedSlotImages(slot)) used.add(f);
+    for (const f of usedGalleryImages(gallery)) used.add(f);
     for (const f of fs.readdirSync(imageDir)) if (IMAGE_RE.test(f) && !used.has(f)) fs.unlinkSync(path.join(imageDir, f));
   } catch (e) { /* フォルダがまだない */ }
 
@@ -150,6 +165,7 @@ function createServer(opts) {
   function persistSubs() { saveLater(subsFile, () => subs); }
   function persistTeams() { saveLater(teamsFile, () => teams); }
   function persistRaffle() { saveLater(raffleFile, () => raffle); }
+  function persistGallery() { saveLater(galleryFile, () => gallery); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
@@ -158,6 +174,7 @@ function createServer(opts) {
   function subsPayload() { return JSON.stringify({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()), now: Date.now() }); }
   function teamsPayload() { return JSON.stringify({ rev: trev, teams }); }
   function rafflePayload() { return JSON.stringify({ rev: rrev, raffle, spin: raffleSpin, now: Date.now() }); }
+  function galleryPayload() { return JSON.stringify({ rev: grev, gallery }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
@@ -281,6 +298,20 @@ function createServer(opts) {
     return v;
   }
 
+  // ---- 画像表示 ----
+  const galleryListeners = new Set();
+  function setGallery(next) {
+    const hotkeysChanged = JSON.stringify(next.settings.hotkeys) !== JSON.stringify(gallery.settings.hotkeys);
+    gallery = next; grev++;
+    persistGallery();
+    sendAll("gallery", galleryPayload());
+    for (const fn of galleryListeners) { try { fn(gallery, { hotkeysChanged }); } catch (e) { /* 通知先の不具合で止めない */ } }
+  }
+  // 出す画像・表示/非表示の操作。変えられなければ null
+  function galleryShow(id) { const n = showItem(gallery, id); if (n) setGallery(n); return n; }
+  function galleryStep(dir) { const n = stepItem(gallery, dir); if (n) setGallery(n); return n; }
+  function galleryToggle(visible) { const n = toggleGallery(gallery, visible); if (n) setGallery(n); return n; }
+
   // ---- 登録者カウンター ----
   const subsListeners = new Set();
   let lastStatus = "";
@@ -352,6 +383,7 @@ function createServer(opts) {
       res.write("event: subs\ndata: " + subsPayload() + "\n\n");
       res.write("event: teams\ndata: " + teamsPayload() + "\n\n");
       res.write("event: raffle\ndata: " + rafflePayload() + "\n\n");
+      res.write("event: gallery\ndata: " + galleryPayload() + "\n\n");
       clients.add(res);
       req.on("close", () => clients.delete(res));
       return;
@@ -521,6 +553,46 @@ function createServer(opts) {
         send(res, 200, JSON.stringify({ rev: rrev, visible: v }), "application/json");
       });
     }
+    if (p === "/api/gallery") {
+      if (req.method === "GET") return send(res, 200, galleryPayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          let next;
+          try { next = sanitizeGallery(j.gallery); } catch (e) { return send(res, 400, "bad request"); }
+          // 表示中の画像と表示/非表示はサーバーが持つ方を使う（操作画面の古い値で上書きしない）。
+          // 表示中の画像が消されたら隠す
+          const keep = next.items.some((it) => it.id === gallery.current);
+          next.current = keep ? gallery.current : null;
+          next.visible = keep && gallery.visible;
+          setGallery(next);
+          send(res, 200, JSON.stringify({ rev: grev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
+    if (p === "/api/gallery/show") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        if (!galleryShow(j && typeof j.id === "string" ? j.id : "")) return send(res, 404, "not found");
+        send(res, 200, JSON.stringify({ rev: grev }), "application/json");
+      });
+    }
+    if (p === "/api/gallery/step") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const dir = j && (j.dir === 1 || j.dir === -1) ? j.dir : 0;
+        if (!dir) return send(res, 400, "bad request");
+        if (!galleryStep(dir)) return send(res, 409, "no images");
+        send(res, 200, JSON.stringify({ rev: grev, current: gallery.current }), "application/json");
+      });
+    }
+    if (p === "/api/gallery/toggle") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        if (!galleryToggle(j ? j.visible : undefined)) return send(res, 409, "no images");
+        send(res, 200, JSON.stringify({ rev: grev, visible: gallery.visible }), "application/json");
+      });
+    }
     if (p === "/api/subs") {
       if (req.method === "GET") return send(res, 200, subsPayload(), "application/json");
       if (req.method === "PUT") {
@@ -598,6 +670,7 @@ function createServer(opts) {
       });
     }
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
+    if (p === "/gallery") return serveFile(res, path.join(publicDir, "gallery.html"));
     if (p === "/teams") return serveFile(res, path.join(publicDir, "teams.html"));
     if (p === "/raffle") return serveFile(res, path.join(publicDir, "raffle.html"));
     if (p === "/raffle-list") return serveFile(res, path.join(publicDir, "raffle-list.html"));
@@ -626,6 +699,11 @@ function createServer(opts) {
     spinRaffle,
     toggleRaffleList,
     onRaffleChange(fn) { raffleListeners.add(fn); return () => raffleListeners.delete(fn); },
+    getGallery: () => ({ rev: grev, gallery }),
+    galleryShow,
+    galleryStep,
+    galleryToggle,
+    onGalleryChange(fn) { galleryListeners.add(fn); return () => galleryListeners.delete(fn); },
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },

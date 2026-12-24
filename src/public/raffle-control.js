@@ -326,7 +326,8 @@
       j("/api/counter").then(function (d) { var h = d.counter.settings.hotkeys, o = {}; for (var k in h) if (h[k]) o[h[k]] = "勝敗カウンター"; return o; }),
       j("/api/slot").then(function (d) { var o = {}; if (d.slot.settings.hotkey) o[d.slot.settings.hotkey] = "スロット告知"; return o; }),
       j("/api/teams").then(function (d) { var o = {}; if (d.teams.settings.hotkey) o[d.teams.settings.hotkey] = "組み分け"; return o; }),
-    ]).then(function (a) { return Object.assign({}, a[0], a[1], a[2]); }, function () { return {}; });
+      j("/api/gallery").then(function (d) { var h = d.gallery.settings.hotkeys, o = {}; for (var k in h) if (h[k]) o[h[k]] = "画像表示"; return o; }),
+    ]).then(function (a) { return Object.assign({}, a[0], a[1], a[2], a[3]); }, function () { return {}; });
   }
   (function () {
     var inp = $("rfHk");

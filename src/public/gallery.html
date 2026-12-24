@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SortieTicket gallery</title>
+<style>
+  /* 画像表示。保存した画像・スライドを 1 枚ずつ配信に出す。
+     ブラウザソースの大きさ（おすすめは 1920x1080 の画面全体）に対する % で大きさを決め、縦横比は保つ。背景は透過。 */
+  html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: transparent; }
+  body.preview {
+    background-color: #2b2f36;
+    background-image: linear-gradient(45deg, #353a42 25%, transparent 25%), linear-gradient(-45deg, #353a42 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #353a42 75%), linear-gradient(-45deg, transparent 75%, #353a42 75%);
+    background-size: 48px 48px; background-position: 0 0, 0 24px, 24px -24px, -24px 0;
+  }
+  .layer {
+    position: absolute; inset: 0; display: flex; box-sizing: border-box; padding: var(--pad, 0px);
+    justify-content: var(--jx, center); align-items: var(--jy, center);
+    opacity: 0; transition: opacity .45s ease, transform .5s cubic-bezier(.2,.9,.3,1);
+  }
+  .layer img { display: block; max-width: var(--s, 100%); max-height: var(--s, 100%); object-fit: contain; }
+  .layer.frame img { box-sizing: border-box; border: 6px solid #fff; border-radius: 6px; box-shadow: 0 6px 0 rgba(0,0,0,.3), 0 10px 30px rgba(0,0,0,.55); }
+  .layer.in { opacity: 1; transform: none; }
+  /* スライド：右から入って左へ抜ける */
+  .t-slide { transform: translateX(8%); }
+  .t-slide.in { transform: none; }
+  .t-slide.out { transform: translateX(-8%); }
+  .t-none { transition: none; }
+</style>
+</head>
+<body>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var preview = q.has("preview");
+  if (preview) document.body.classList.add("preview");
+  var JX = { left: "flex-start", center: "center", right: "flex-end" };
+  var JY = { top: "flex-start", middle: "center", bottom: "flex-end" };
+
+  var shown = null;      // 今出している { key, el }
+  var wantKey = "";
+
+  function style(el, st) {
+    el.style.setProperty("--s", st.size + "%");
+    el.style.setProperty("--jx", JX[st.hAlign] || "center");
+    el.style.setProperty("--jy", JY[st.vAlign] || "center");
+    // 白フチの影が端で切れないよう、フチありのときは少し内側に寄せる
+    el.style.setProperty("--pad", st.frame ? "24px" : "0px");
+    el.classList.toggle("frame", !!st.frame);
+  }
+  function hide(cur, tr) {
+    if (!cur) return;
+    var el = cur.el;
+    el.classList.remove("in");
+    if (tr === "slide") el.classList.add("out");
+    setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el); }, tr === "none" ? 0 : 600);
+  }
+
+  function render(g) {
+    var st = g.settings;
+    var item = null;
+    if (g.visible) for (var i = 0; i < g.items.length; i++) if (g.items[i].id === g.current) item = g.items[i];
+    var key = item ? item.id + "/" + item.image : "";
+    // 同じ画像のままなら、大きさ・配置・フチだけ変える
+    if (shown && shown.key === key) { style(shown.el, st); return; }
+    wantKey = key;
+    var tr = st.transition;
+    if (!item) { hide(shown, tr); shown = null; return; }
+    var el = document.createElement("div");
+    el.className = "layer t-" + tr;
+    style(el, st);
+    var img = new Image();
+    img.alt = "";
+    img.onload = img.onerror = function () {
+      if (wantKey !== key) return;   // 読み込み中に別の画像に変わった
+      document.body.appendChild(el);
+      void el.offsetWidth;            // 初期位置を確定させてからアニメーションさせる
+      el.classList.add("in");
+      hide(shown, tr);
+      shown = { key: key, el: el };
+    };
+    img.src = "/promo-img/" + item.image;
+    el.appendChild(img);
+  }
+
+  var rev = -1;
+  function apply(g) { if (g && g.settings && Array.isArray(g.items)) render(g); }
+  if (preview) {
+    // 操作画面のプレビュー：状態を postMessage で受け取る（接続数を増やさないため）
+    window.addEventListener("message", function (ev) {
+      if (ev.origin !== location.origin || !ev.data || ev.data.type !== "gallery-state") return;
+      apply(ev.data.gallery);
+    });
+  }
+  if (!preview || q.has("live")) {
+    var es = new EventSource("/events");
+    es.addEventListener("gallery", function (ev) {
+      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.rev < rev) return;
+      rev = d.rev; apply(d.gallery);
+    });
+  }
+})();
+</script>
+</body>
+</html>

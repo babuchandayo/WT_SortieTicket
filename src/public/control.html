@@ -102,7 +102,8 @@
   .toast.show { opacity: 1; }
 
   /* タブ */
-  .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 2px; }
+  /* タブが増えて幅が足りないときは折り返す（横にはみ出してページ全体が横スクロールになるのを防ぐ） */
+  .tabs { display: flex; flex-wrap: wrap; gap: 2px 4px; border-bottom: 1px solid var(--line); padding: 0 2px; }
   .tabs button { border: 1px solid transparent; border-bottom: 0; border-radius: 8px 8px 0 0; background: transparent; color: var(--muted); padding: 7px 10px; font-weight: 600; margin-bottom: -1px; white-space: nowrap; font-size: 13px; }
   .tabs button:hover { background: #20262e; color: var(--text); }
   .tabs button[aria-selected="true"] { background: var(--panel); border-color: var(--line); color: var(--text); box-shadow: inset 0 2px 0 var(--gauge); }
@@ -273,6 +274,33 @@
   .rf-log li { display: grid; grid-template-columns: 13em 1fr auto; gap: 8px; padding: 4px 6px; border-bottom: 1px solid #262c35; }
   .rf-log li .t { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
   .rf-log li .pz { color: var(--gauge); }
+  /* 画像表示 */
+  .gl-now { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .gl-now .nm { flex: 1 1 10em; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .gl-now .nm b { color: var(--gauge); }
+  .gl-step { font-size: 16px; font-weight: 700; padding: 10px 16px; }
+  .gl-show { font-size: 16px; font-weight: 800; padding: 10px 20px; min-width: 7.5em; }
+  .gl-show.live { background: #6b1d24; border-color: #e5484d; }
+  .gl-drop { border: 2px dashed #3a4350; border-radius: 8px; padding: 14px; text-align: center; color: var(--muted); background: #12151a; cursor: pointer; outline: none; }
+  .gl-drop:focus, .gl-drop.over { border-color: var(--gauge); color: var(--text); }
+  .gl-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .gl-list li { background: #232933; border: 2px solid #2e353f; border-radius: 8px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+  .gl-list li.cur { border-color: #4b8cff; }
+  .gl-list li.live { border-color: #e5484d; box-shadow: 0 0 0 1px #e5484d; }
+  .gl-list li.drag { opacity: .4; }
+  .gl-list li.dropto { border-color: var(--gauge); }
+  .gl-list .th { position: relative; aspect-ratio: 16 / 9; background: #000; cursor: pointer; }
+  .gl-list .th img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
+  .gl-list .th .no { position: absolute; left: 4px; top: 3px; font-size: 11px; background: #000b; padding: 0 5px; border-radius: 3px; }
+  .gl-list .th .air { position: absolute; right: 4px; top: 3px; font-size: 11px; font-weight: 800; background: #e5484d; padding: 0 6px; border-radius: 3px; }
+  .gl-list .ft { display: flex; gap: 3px; align-items: center; padding: 4px; }
+  .gl-list .ft input { flex: 1 1 auto; width: 0; font-size: 12px; padding: 2px 5px; }
+  .gl-list .ft button { padding: 1px 6px; font-size: 12px; flex: none; }
+  .gl-list .ft button.del { color: #f09ca0; }
+  .gl-list .empty { grid-column: 1 / -1; padding: 10px; text-align: center; color: var(--muted); background: none; border: 0; }
+  .gl-pv { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; height: 220px; }
+  .gl-pv iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+  .gl-hk { display: grid; grid-template-columns: 7em minmax(0, 180px) auto; gap: 6px 8px; align-items: center; }
   .tpreview-wrap iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
 </style>
 </head>
@@ -291,6 +319,7 @@
     <button role="tab" id="tabBtn-slot" aria-controls="tab-slot" aria-selected="false">スロット告知</button>
     <button role="tab" id="tabBtn-teams" aria-controls="tab-teams" aria-selected="false">組み分け</button>
     <button role="tab" id="tabBtn-raffle" aria-controls="tab-raffle" aria-selected="false">抽選会</button>
+    <button role="tab" id="tabBtn-gallery" aria-controls="tab-gallery" aria-selected="false">画像表示</button>
   </nav>
 
   <div class="tabpanel" id="tab-rank" role="tabpanel">
@@ -703,6 +732,65 @@
       <p class="muted" style="margin:8px 0 0">OBS のブラウザソースに貼り付けてください（「ローカルファイル」はチェックを外す）。どちらも幅 1920 / 高さ 1080（画面全体）。右側の枠以外は透過です。</p>
     </section>
   </div>
+  <div class="tabpanel" id="tab-gallery" role="tabpanel" hidden>
+    <section>
+      <div class="gl-now">
+        <button class="gl-step" id="glPrev" title="前の画像">◀ 前へ</button>
+        <button class="gl-show" id="glShow"></button>
+        <button class="gl-step" id="glNext" title="次の画像">次へ ▶</button>
+        <span class="nm" id="glNow"></span>
+      </div>
+      <p class="muted" style="margin:8px 0 0" id="glInfo"></p>
+    </section>
+
+    <section>
+      <div class="row" style="margin-bottom:6px"><h2 style="margin:0">保存した画像・スライド <span id="glCount"></span></h2><span class="grow"></span>
+        <button class="warn" id="glClear">全部削除</button>
+      </div>
+      <div class="gl-drop" id="glDrop" tabindex="0">ここをクリックして <kbd>Ctrl</kbd>+<kbd>V</kbd> で貼り付け／画像をドラッグ＆ドロップ／<u>ファイルを選ぶ</u><br><span style="font-size:12px">（このタブを開いていれば、どこでも Ctrl+V で追加できます。PNG・JPEG・GIF・WebP、1 枚 10MB まで。まとめて何枚でも）</span></div>
+      <input type="file" id="glFile" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+      <ol class="gl-list" id="glList"></ol>
+      <p class="muted" style="margin:6px 0 0">サムネイルをクリックすると、その画像をすぐ配信に出します。並びはドラッグで変えられ、「前へ／次へ」はこの順に進みます（スライドとして使う場合は順番に並べてください）。名前は自分用のメモで、配信には映りません。</p>
+    </section>
+
+    <section>
+      <h2>プレビュー（配信に映る見た目）</h2>
+      <div class="gl-pv" id="glPvWrap"><iframe id="glPreview" src="/gallery?preview" title="画像表示のプレビュー"></iframe></div>
+    </section>
+
+    <section>
+      <h2>表示設定</h2>
+      <div class="ed-grid">
+        <span class="lab2">大きさ</span>
+        <div class="row"><span class="stepper"><button data-glsize="-5">−</button><output id="glSize"></output><button data-glsize="5">＋</button></span><span class="muted">画面に対する大きさ（縦横比はそのまま）</span></div>
+        <span class="lab2">配置</span>
+        <div class="row"><div class="align-grid" id="glAlign"></div><span class="muted">ブラウザソースの枠の中で寄せる位置</span></div>
+        <span class="lab2">白フチと影</span>
+        <div><button class="toggle" id="glFrame"></button></div>
+        <span class="lab2">切り替え方</span>
+        <div><div class="seg2" id="glTrans"><button data-v="fade">フェード</button><button data-v="slide">スライド</button><button data-v="none">なし</button></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>ホットキー</h2>
+      <div class="gl-hk">
+        <span class="muted">表示/非表示</span><input class="hk-in" data-glhk="toggle" readonly><span class="hk-st" data-glhkst="toggle"></span>
+        <span class="muted">次へ</span><input class="hk-in" data-glhk="next" readonly><span class="hk-st" data-glhkst="next"></span>
+        <span class="muted">前へ</span><input class="hk-in" data-glhk="prev" readonly><span class="hk-st" data-glhkst="prev"></span>
+      </div>
+      <p class="muted" style="margin:8px 0 0" id="glHkHelp">欄をクリックして新しいキーを押すと変更できます（Esc で中止、Backspace で割り当てなし）。隠しているときに「次へ／前へ」を押すと、まず今の画像を出し直します。</p>
+    </section>
+
+    <section>
+      <h2>オーバーレイ URL</h2>
+      <div class="row">
+        <span class="url grow" id="glUrl"></span>
+        <button id="copyGlUrl" class="primary">コピー</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1920 / 高さ 1080（画面全体）にして、上の「大きさ」と「配置」で合わせるのがおすすめです。背景は透過です。</p>
+    </section>
+  </div>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -1027,7 +1115,7 @@
 
 
   // ==== タブ ====
-  var TABS = ["rank", "counter", "promo", "slot", "teams", "raffle"];
+  var TABS = ["rank", "counter", "promo", "slot", "teams", "raffle", "gallery"];
   var activeTab = TABS.indexOf(loadLocal("sortie-tab", "rank")) >= 0 ? loadLocal("sortie-tab", "rank") : "rank";
   function showTab(name) {
     activeTab = name;
@@ -1036,7 +1124,7 @@
       $("tabBtn-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
     saveLocal("sortie-tab", name);
-    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (name === "raffle") { if (window.sortieRaffleFit) window.sortieRaffleFit(); } else if (window.sortieTeamsFit) window.sortieTeamsFit();
+    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (name === "raffle") { if (window.sortieRaffleFit) window.sortieRaffleFit(); } else if (name === "gallery") { if (window.sortieGalleryFit) window.sortieGalleryFit(); } else if (window.sortieTeamsFit) window.sortieTeamsFit();
   }
   TABS.forEach(function (t) { $("tabBtn-" + t).onclick = function () { showTab(t); }; });
 
@@ -1174,6 +1262,7 @@
       if (slot && slot.settings.hotkey === a.accel) { toast(a.accel + " はスロット告知に割り当て済みです"); return; }
       if (window.sortieTeamsHotkey === a.accel) { toast(a.accel + " は組み分けに割り当て済みです"); return; }
       if (window.sortieRaffleHotkey === a.accel) { toast(a.accel + " は抽選会に割り当て済みです"); return; }
+      if (window.sortieGalleryHotkeys && window.sortieGalleryHotkeys.indexOf(a.accel) >= 0) { toast(a.accel + " は画像表示に割り当て済みです"); return; }
       csettings(function (st) { st.hotkeys[name] = a.accel; });
       inp.blur();
     });
@@ -1857,6 +1946,7 @@
       for (var k in ck) if (ck[k] === a.accel) { toast(a.accel + " は勝敗カウンターに割り当て済みです"); return; }
       if (window.sortieTeamsHotkey === a.accel) { toast(a.accel + " は組み分けに割り当て済みです"); return; }
       if (window.sortieRaffleHotkey === a.accel) { toast(a.accel + " は抽選会に割り当て済みです"); return; }
+      if (window.sortieGalleryHotkeys && window.sortieGalleryHotkeys.indexOf(a.accel) >= 0) { toast(a.accel + " は画像表示に割り当て済みです"); return; }
       sCommit(function (p) { p.settings.hotkey = a.accel; });
       inp.blur();
     });
@@ -2008,5 +2098,6 @@
 <script src="/teams-ocr.js"></script>
 <script src="/teams-control.js"></script>
 <script src="/raffle-control.js"></script>
+<script src="/gallery-control.js"></script>
 </body>
 </html>

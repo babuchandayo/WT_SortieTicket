@@ -114,12 +114,33 @@
   .lang-swap { transition: opacity .2s linear; }
   .lang-swap.out { opacity: 0 !important; }
 
+  /* テロップ（待機列を使わない企画用）。on のあいだは見方枠と区分を隠して同じ場所に出す */
+  #queueArea { display: flex; align-items: flex-start; transition: opacity .35s, transform .35s; }
+  #stage.telop-on #queueArea { opacity: 0; transform: translateY(-24px); pointer-events: none; }
+  #telop { position: absolute; left: 48px; top: 24px; opacity: 0; transform: translateX(-40px); transition: opacity .35s, transform .35s ease; }
+  #stage.telop-on #telop { opacity: 1; transform: none; }
+  #telop .plate { width: auto; min-width: var(--w); max-width: var(--telop-max, 1600px); padding: 0 44px; overflow: hidden; justify-content: flex-start; background: var(--tp-bg, #161a21); }
+  #telop.air { --tp-bg: var(--air); } #telop.ground { --tp-bg: var(--ground); }
+  #telop.event { --tp-bg: var(--event); } #telop.wot { --tp-bg: var(--wot); }
+  #telop.dark { --tp-bg: rgba(16,19,25,.92); }
+  .tp-view { overflow: hidden; width: 100%; transform: skewX(calc(var(--skew) * -1)); }
+  .tp-track { display: inline-flex; white-space: nowrap; will-change: transform; }
+  .tp-text {
+    font-family: var(--font-num), "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif; font-weight: 900; font-size: 52px; line-height: 1.2; color: #fff;
+    text-shadow: 0 2px 0 rgba(0,0,0,.35), 0 0 6px rgba(0,0,0,.25);
+  }
+  .tp-track.scroll .tp-text { padding-right: 120px; }
+  /* 下の黄色い線（区分のゲージと同じ色・傾き） */
+  #telop .tp-bar { height: 8px; margin-top: var(--gauge-gap); background: var(--gauge); transform: skewX(var(--skew)); transform-origin: 0 calc(var(--gauge-gap) * -1);
+    box-shadow: 0 0 0 2px rgba(0,0,0,.35), 0 2px 4px rgba(0,0,0,.4); }
+
   .pop { animation: pop .35s ease-out; }
   @keyframes pop { 0% { transform: scale(1.45); } 100% { transform: scale(1); } }
 </style>
 </head>
 <body>
 <div id="stage">
+  <div id="queueArea">
   <div class="legend" id="legend">
     <div class="plate">
       <div class="lg-top">
@@ -132,6 +153,11 @@
     <div class="now lang-swap" id="lgGames">試合数!!</div>
   </div>
   <div id="row"></div>
+  </div>
+  <div id="telop" class="dark" aria-live="polite">
+    <div class="plate"><div class="tp-view"><div class="tp-track"><span class="tp-text"></span></div></div></div>
+    <div class="tp-bar"></div>
+  </div>
 </div>
 <script>
 (function () {
@@ -269,14 +295,59 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(placeAll);
   window.addEventListener("resize", placeAll);
 
+  // ---- テロップ ----
+  var stage = document.getElementById("stage"), telop = document.getElementById("telop");
+  var tpTrack = telop.querySelector(".tp-track"), tpAnim = null, tpKey = "";
+  var TELOP_COLORS = ["air", "ground", "event", "wot", "dark"], SCROLL_PX_PER_SEC = 140;
+  function telopMax() {
+    // ブラウザソースの幅に収まる最大幅（左右の余白と傾きのはみ出しを除く）
+    var sc = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--scale")) || 1;
+    return Math.max(300, window.innerWidth / sc - 96 - 40);
+  }
+  function fitTelop() {
+    var text = telop.dataset.text || "";
+    var max = telopMax();
+    telop.style.setProperty("--telop-max", max + "px");
+    if (tpAnim) { tpAnim.cancel(); tpAnim = null; }
+    tpTrack.classList.remove("scroll");
+    tpTrack.innerHTML = "";
+    var t = document.createElement("span"); t.className = "tp-text"; t.textContent = text;
+    tpTrack.appendChild(t);
+    var view = telop.querySelector(".tp-view");
+    // 入りきらないときは右から左へ流し続ける（同じ文を2つ並べて継ぎ目なく回す）
+    if (t.offsetWidth > view.clientWidth + 1) {
+      tpTrack.classList.add("scroll");
+      var w = t.offsetWidth;  // padding-right（間隔）込み
+      tpTrack.appendChild(t.cloneNode(true));
+      tpAnim = tpTrack.animate([{ transform: "translateX(0)" }, { transform: "translateX(" + -w + "px)" }],
+        { duration: w / SCROLL_PX_PER_SEC * 1000, iterations: Infinity, easing: "linear" });
+    }
+  }
+  function applyTelop(tp) {
+    var on = !!(tp && tp.on && tp.text);
+    stage.classList.toggle("telop-on", on);
+    if (!tp) return;
+    var color = TELOP_COLORS.indexOf(tp.color) >= 0 ? tp.color : "dark";
+    TELOP_COLORS.forEach(function (c) { telop.classList.toggle(c, c === color); });
+    var key = (tp.text || "") + "|" + window.innerWidth;
+    if (key === tpKey) return;
+    tpKey = key;
+    telop.dataset.text = tp.text || "";
+    fitTelop();
+  }
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { tpKey = ""; if (lastState) applyTelop(lastState.settings && lastState.settings.telop); });
+  window.addEventListener("resize", function () { if (lastState) applyTelop(lastState.settings && lastState.settings.telop); });
+
   function applySettings(st) {
     legend.classList.toggle("hidden", !(st && st.showLegend));
     placeLegendNow();
+    applyTelop(st && st.telop);
   }
 
   function render(state) {
     if (!state || !state.queue) return;
     lastState = state;
+    applyTelop(state.settings && state.settings.telop);  // 区分のアニメーション中でもすぐ切り替える
     if (busy) { pending = state; return; }
     applySettings(state.settings);
     var ids = {}; state.queue.forEach(function (e) { ids[e.id] = 1; });

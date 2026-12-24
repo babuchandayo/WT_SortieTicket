@@ -91,6 +91,15 @@
   ol#queue .tier-in { width: 100%; font-size: 14px; padding: 6px 2px; }
   .tier-in:focus { outline: 2px solid #4b8cff; outline-offset: 1px; }
   .hide { display: none !important; }
+  /* テロップ */
+  .tp-in { flex: 1 1 320px; }
+  .seg-toggle button.on.dark { background: #3a404a; }
+  .tp-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tp-preset { display: inline-flex; border: 1px solid #3a4350; border-radius: 7px; overflow: hidden; max-width: 100%; }
+  .tp-preset button { border: 0; border-radius: 0; background: #20262e; }
+  .tp-preset button.use { max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .tp-preset button.use.cur { background: #1f5a3c; }
+  .tp-preset button.del { color: var(--muted); padding: 6px 8px; border-left: 1px solid #3a4350; }
   .br-in { width: 64px; text-align: center; font-weight: 700; font-size: 16px; }
   .cells { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
   .cell { display: inline-flex; align-items: center; gap: 4px; }
@@ -325,6 +334,24 @@
   <section>
     <h2>プレビュー（配信に映る見た目）</h2>
     <div class="preview-wrap" id="pvWrap"><iframe id="preview" src="/?preview" title="プレビュー"></iframe></div>
+  </section>
+
+  <section>
+    <h2>テロップ（待機列を使わない企画用。オンのあいだは待機列の代わりに同じ場所へ表示）</h2>
+    <div class="row">
+      <button class="toggle" id="tpOn">テロップを表示: オフ</button>
+      <input id="tpText" class="tp-in" maxlength="120" placeholder="テロップの文（Enter で反映）" aria-label="テロップの文">
+      <button id="tpApply">反映</button>
+      <button id="tpSave" title="今の文を下の一覧に保存">保存</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <span class="muted">色</span>
+      <div class="seg-toggle" role="group" aria-label="テロップの色" id="tpColors">
+        <button data-tpc="dark" class="dark">黒</button><button data-tpc="air" class="air">青</button><button data-tpc="ground" class="ground">橙</button><button data-tpc="event" class="event">紫</button><button data-tpc="wot" class="wot">緑</button>
+      </div>
+      <span class="muted">長くて入りきらない文は右から左へ流れます</span>
+    </div>
+    <div class="tp-presets" id="tpPresets"></div>
   </section>
 
   <section>
@@ -714,7 +741,7 @@
   function loadLocal(k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
   function saveLocal(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 
-  var state = { queue: [], settings: { showLegend: true, defaultGames: 2, defaultSlots: 3 } };
+  var state = { queue: [], settings: { showLegend: true, defaultGames: 2, defaultSlots: 3, telop: { on: false, text: "", color: "dark", presets: [] } } };
   var rev = -1, inflight = 0, loaded = false;
   var draft = loadLocal("sortie-draft", null);
   var history = [];
@@ -874,7 +901,59 @@
     $("tLegend").classList.toggle("on", !!st.showLegend);
     $("tLegend").textContent = "見方の枠を表示: " + (st.showLegend ? "オン" : "オフ");
     $("sGames").textContent = st.defaultGames; $("sSlots").textContent = st.defaultSlots;
+    drawTelop();
   }
+
+  // ---- テロップ ----
+  var TELOP_MAX = 120, TELOP_PRESETS_MAX = 20;
+  function telopOf(s) {
+    if (!s.settings.telop) s.settings.telop = { on: false, text: "", color: "dark", presets: [] };
+    if (!Array.isArray(s.settings.telop.presets)) s.settings.telop.presets = [];
+    return s.settings.telop;
+  }
+  function cleanTelop(v) { return String(v).replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, TELOP_MAX); }
+  function drawTelop() {
+    var tp = telopOf(state);
+    $("tpOn").classList.toggle("on", !!tp.on);
+    $("tpOn").textContent = "テロップを表示: " + (tp.on ? "オン" : "オフ");
+    if (document.activeElement !== $("tpText")) $("tpText").value = tp.text || "";
+    document.querySelectorAll("[data-tpc]").forEach(function (b) { b.classList.toggle("on", b.dataset.tpc === tp.color); });
+    $("tpPresets").innerHTML = tp.presets.length ? tp.presets.map(function (t, i) {
+      return '<span class="tp-preset"><button class="use' + (t === tp.text ? " cur" : "") + '" data-tpuse="' + i + '" title="この文をテロップに出す">' + esc(t) + '</button>' +
+        '<button class="del" data-tpdel="' + i + '" title="一覧から消す">✕</button></span>';
+    }).join("") : '<span class="muted">保存した文はここに並び、クリックで切り替えられます。</span>';
+  }
+  function applyTelopText() {
+    var text = cleanTelop($("tpText").value);
+    if (text === (telopOf(state).text || "")) return;
+    commit(function (s) { telopOf(s).text = text; });
+  }
+  $("tpText").addEventListener("keydown", function (ev) { if (ev.key === "Enter") { ev.preventDefault(); applyTelopText(); } });
+  $("tpText").addEventListener("change", applyTelopText);
+  $("tpApply").onclick = applyTelopText;
+  $("tpOn").onclick = function () {
+    var text = cleanTelop($("tpText").value);
+    var tp = telopOf(state);
+    if (!tp.on && !text) { toast("テロップの文を入れてください"); $("tpText").focus(); return; }
+    commit(function (s) { var t = telopOf(s); t.text = text; t.on = !t.on; });
+  };
+  $("tpSave").onclick = function () {
+    var text = cleanTelop($("tpText").value);
+    if (!text) { toast("保存する文を入れてください"); return; }
+    if (telopOf(state).presets.indexOf(text) >= 0) { toast("もう保存されています"); return; }
+    if (telopOf(state).presets.length >= TELOP_PRESETS_MAX) { toast("保存は " + TELOP_PRESETS_MAX + " 件までです"); return; }
+    commit(function (s) { var t = telopOf(s); t.presets.push(text); t.text = text; });
+    toast("保存しました");
+  };
+  $("tpColors").addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-tpc]"); if (!b) return;
+    commit(function (s) { telopOf(s).color = b.dataset.tpc; });
+  });
+  $("tpPresets").addEventListener("click", function (ev) {
+    var u = ev.target.closest("[data-tpuse]"), d = ev.target.closest("[data-tpdel]");
+    if (u) { var t = telopOf(state).presets[+u.dataset.tpuse]; if (t) { $("tpText").value = t; commit(function (s) { telopOf(s).text = t; }); } }
+    if (d) commit(function (s) { telopOf(s).presets.splice(+d.dataset.tpdel, 1); });
+  });
 
   function resetDraft() { draft = { kind: (draft && draft.kind) || "air", tier: (draft && fmtTier(draft.tier)) || 10, slots: state.settings.defaultSlots, games: state.settings.defaultGames }; }
   function drawDraft() {

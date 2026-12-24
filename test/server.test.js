@@ -44,7 +44,20 @@ test("sanitizeState は不正な値を補正する", () => {
     { id: "a", kind: "ground", br: "9.3", slots: 3, games: 1, played: 0, live: false, memo: "フレンド枠" },
     { id: "c", kind: "air", br: "14.0", slots: 0, games: 2, played: 0, live: false, memo: "" },
   ]);
-  assert.deepStrictEqual(s.settings, { showLegend: false, defaultGames: 9, defaultSlots: 3 });
+  assert.deepStrictEqual(s.settings, { showLegend: false, defaultGames: 9, defaultSlots: 3, telop: { on: false, text: "", color: "dark", presets: [] } });
+});
+
+test("sanitizeState: テロップの文字は1行・120字までにし、不正な色と重複した保存文は落とす", () => {
+  const s = sanitizeState({
+    queue: [],
+    settings: { telop: { on: true, text: "  本日は\n企画   です " + "あ".repeat(200), color: "pink", presets: ["A", " A ", "", 3, "B"] } },
+  });
+  assert.strictEqual(s.settings.telop.on, true);
+  assert.strictEqual(s.settings.telop.text.slice(0, 9), "本日は 企画 です");
+  assert.strictEqual(s.settings.telop.text.length, 120);
+  assert.strictEqual(s.settings.telop.color, "dark");
+  assert.deepStrictEqual(s.settings.telop.presets, ["A", "B"]);
+  assert.strictEqual(sanitizeState({ queue: [], settings: { telop: { on: "yes", color: "air" } } }).settings.telop.on, false);
 });
 
 test("sanitizeState: イベント区分は BR なしで通り、正しい BR だけ残す", () => {
@@ -105,7 +118,7 @@ test("サーバー: 状態の更新・配信・保存", async (t) => {
   const sse = await readSSE((e) => { if (e.state) events.push(e); }); // 勝敗カウンターの配信は除く
   t.after(() => sse.destroy());
 
-  const state = { queue: [{ id: "x1", kind: "air", br: "15.0", slots: 3, games: 2, played: 0, live: true, memo: "〇〇さん" }], settings: { showLegend: true, defaultGames: 2, defaultSlots: 3 } };
+  const state = { queue: [{ id: "x1", kind: "air", br: "15.0", slots: 3, games: 2, played: 0, live: true, memo: "〇〇さん" }], settings: { showLegend: true, defaultGames: 2, defaultSlots: 3, telop: { on: true, text: "企画中", color: "air", presets: ["企画中"] } } };
   const r = await fetch(base + "/api/state", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ state }) });
   assert.strictEqual(r.status, 200);
   assert.strictEqual((await r.json()).rev, 1);

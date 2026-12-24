@@ -8,6 +8,32 @@ function defaultSettings() {
     showLegend: true,   // 左端に「見方」枠を出す
     defaultGames: 2,    // 新しい区分の試合数
     defaultSlots: 3,    // 新しい区分の残参加枠（配信者を除いて最大3）
+    telop: defaultTelop(), // 待機列の代わりに出すテロップ（待機列を使わない企画用）
+  };
+}
+
+// テロップ: on のあいだは待機列（見方枠・区分）を隠して、同じ場所にテロップを出す
+const TELOP_COLORS = ["air", "ground", "event", "wot", "dark"];
+const TELOP_MAX = 120, TELOP_PRESETS_MAX = 20;
+function defaultTelop() {
+  return { on: false, text: "", color: "dark", presets: [] };
+}
+function telopText(v) {
+  return typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, TELOP_MAX) : "";
+}
+function sanitizeTelop(t) {
+  const d = defaultTelop();
+  if (!t || typeof t !== "object") return d;
+  const seen = new Set();
+  const presets = (Array.isArray(t.presets) ? t.presets : [])
+    .map(telopText)
+    .filter((x) => x && !seen.has(x) && seen.add(x))
+    .slice(0, TELOP_PRESETS_MAX);
+  return {
+    on: t.on === true,
+    text: telopText(t.text),
+    color: TELOP_COLORS.includes(t.color) ? t.color : d.color,
+    presets,
   };
 }
 
@@ -78,8 +104,9 @@ function sanitizeState(s) {
       showLegend: typeof st.showLegend === "boolean" ? st.showLegend : d.showLegend,
       defaultGames: int(st.defaultGames, 1, LIMITS.maxGames, d.defaultGames),
       defaultSlots: int(st.defaultSlots, 0, LIMITS.maxSlots, d.defaultSlots),
+      telop: sanitizeTelop(st.telop),
     },
   };
 }
 
-module.exports = { LIMITS, KINDS, MAX_TIER, defaultState, defaultSettings, sanitizeState, fmtBR, fmtTier, tierRoman };
+module.exports = { TELOP_COLORS, TELOP_MAX, TELOP_PRESETS_MAX, LIMITS, KINDS, MAX_TIER, defaultState, defaultSettings, sanitizeState, fmtBR, fmtTier, tierRoman };

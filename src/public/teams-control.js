@@ -410,15 +410,13 @@
   };
 
   // ==== スクショから取り込み（OCR） ====
-  // 読み取る範囲は画像に対する割合で持ち、次に貼った画像にも同じ範囲を使う（同じ解像度・同じ画面なら位置は同じ）
-  var DEFAULT_RECT = { x: 0.346, y: 0.165, w: 0.474, h: 0.56 };   // 2560x1080 のロビー画面の名前の列（ユーザーのスクショで確認）
-  var rect = loadLocal("sortie-teams-rect", DEFAULT_RECT);
+  // 入力は Snipping Tool などでプレイヤーリストだけを切り抜いた画像。画像全体を読み、
+  // 名前の左右に写るアイコン・国旗の読み間違いは teams-ocr.js が単語の位置で取り除く
   var shots = [];       // { id, url, w, h, st: "" | "busy" | "done" | "err" }
   var cands = [];       // { name, unsure, on }
   function drawShots() {
     $("tmShots").innerHTML = shots.map(function (s, i) {
       return '<div class="tm-shot st-' + s.st + '" data-shot="' + s.id + '" style="aspect-ratio:' + s.w + " / " + s.h + '"><img src="' + s.url + '" alt="">' +
-        '<div class="box" style="left:' + rect.x * 100 + "%;top:" + rect.y * 100 + "%;width:" + rect.w * 100 + "%;height:" + rect.h * 100 + '%"></div>' +
         '<span class="no">' + (i + 1) + (s.st === "done" ? " ✓" : s.st === "busy" ? " …" : s.st === "err" ? " ✕" : "") + '</span><button class="x" data-shotdel="' + s.id + '" title="この画像を外す">✕</button></div>';
     }).join("");
   }
@@ -454,35 +452,6 @@
   });
   $("tmShotsClear").onclick = function () { shots.forEach(function (s) { URL.revokeObjectURL(s.url); }); shots = []; drawShots(); $("tmOcrSt").textContent = ""; };
 
-  // 画像の上をドラッグして読み取る範囲を描き直す
-  (function () {
-    var from = null, el = null;
-    function pos(ev) {
-      var r = el.getBoundingClientRect();
-      return { x: Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) };
-    }
-    $("tmShots").addEventListener("mousedown", function (ev) {
-      if (ev.button !== 0 || ev.target.closest("button")) return;
-      el = ev.target.closest(".tm-shot"); if (!el) return;
-      ev.preventDefault(); from = pos(ev);
-    });
-    window.addEventListener("mousemove", function (ev) {
-      if (!from) return;
-      var p = pos(ev);
-      rect = { x: Math.min(from.x, p.x), y: Math.min(from.y, p.y), w: Math.abs(p.x - from.x), h: Math.abs(p.y - from.y) };
-      document.querySelectorAll(".tm-shot .box").forEach(function (b) {
-        b.style.left = rect.x * 100 + "%"; b.style.top = rect.y * 100 + "%"; b.style.width = rect.w * 100 + "%"; b.style.height = rect.h * 100 + "%";
-      });
-    });
-    window.addEventListener("mouseup", function () {
-      if (!from) return;
-      from = null;
-      if (rect.w < 0.03 || rect.h < 0.03) { rect = loadLocal("sortie-teams-rect", DEFAULT_RECT); toast("範囲が小さすぎます"); }
-      else saveLocal("sortie-teams-rect", rect);
-      drawShots();
-    });
-  })();
-
   // tesseract.js は使うときに初めて読み込む（アプリに同梱。ネットにはつながない）
   var workerP = null;
   function loadScript(src) {
@@ -500,12 +469,12 @@
     }
     return workerP;
   }
-  // 範囲を切り出し、2倍に拡大してから明暗を反転する（暗い背景に明るい文字なので、文字を黒にする）
+  // 2倍に拡大してから明暗を反転する（暗い背景に明るい文字なので、文字を黒にする）
   function prepare(s) {
     return new Promise(function (ok, ng) {
       var img = new Image();
       img.onload = function () {
-        var sx = Math.round(rect.x * s.w), sy = Math.round(rect.y * s.h), sw = Math.max(1, Math.round(rect.w * s.w)), sh = Math.max(1, Math.round(rect.h * s.h));
+        var sx = 0, sy = 0, sw = s.w, sh = s.h;
         var k = Math.min(2, 3000 / sw);
         var c = document.createElement("canvas");
         c.width = Math.round(sw * k); c.height = Math.round(sh * k);
@@ -528,7 +497,9 @@
   }
   function linesOf(data) {
     var out = [];
-    (data.blocks || []).forEach(function (b) { (b.paragraphs || []).forEach(function (p) { (p.lines || []).forEach(function (l) { out.push({ text: l.text, confidence: l.confidence }); }); }); });
+    (data.blocks || []).forEach(function (b) { (b.paragraphs || []).forEach(function (p) { (p.lines || []).forEach(function (l) {
+      out.push({ text: l.text, confidence: l.confidence, words: (l.words || []).map(function (w) { return { text: w.text, confidence: w.confidence, bbox: w.bbox }; }) });
+    }); }); });
     if (!out.length && data.text) data.text.split("\n").forEach(function (t) { out.push({ text: t }); });
     return out;
   }

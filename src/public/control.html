@@ -255,9 +255,8 @@
   .tm-drop { border: 2px dashed #3a4350; border-radius: 8px; padding: 12px; text-align: center; color: var(--muted); background: #12151a; cursor: pointer; outline: none; }
   .tm-drop:focus, .tm-drop.over { border-color: var(--gauge); color: var(--text); }
   .tm-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; margin-top: 8px; }
-  .tm-shot { position: relative; border-radius: 6px; overflow: hidden; border: 1px solid #3a4350; background: #000; aspect-ratio: 16 / 9; cursor: crosshair; }
+  .tm-shot { position: relative; border-radius: 6px; overflow: hidden; border: 1px solid #3a4350; background: #000; aspect-ratio: 16 / 9; }
   .tm-shot img { width: 100%; height: 100%; object-fit: contain; display: block; pointer-events: none; }
-  .tm-shot .box { position: absolute; border: 2px solid var(--gauge); background: rgba(255,210,60,.12); pointer-events: none; }
   .tm-shot .no { position: absolute; left: 3px; top: 2px; font-size: 11px; background: #000a; padding: 0 4px; border-radius: 3px; }
   .tm-shot .x { position: absolute; right: 2px; top: 2px; padding: 0 5px; font-size: 11px; }
   .tm-shot.st-done { border-color: var(--ok); } .tm-shot.st-err { border-color: var(--ng); }
@@ -619,14 +618,14 @@
 
     <section>
       <h2>スクショから取り込み（プレイヤーリスト）</h2>
-      <div class="tm-drop" id="tmDrop" tabindex="0">ここをクリックして <kbd>Ctrl</kbd>+<kbd>V</kbd>（何枚でも）／画像をドロップ<br><span class="muted">スクロールして撮った複数枚をまとめて読み取り、同じ名前は 1 人にまとめます</span></div>
+      <div class="tm-drop" id="tmDrop" tabindex="0">ここをクリックして <kbd>Ctrl</kbd>+<kbd>V</kbd>（何枚でも）／画像をドロップ<br><span class="muted">プレイヤーリストの切り抜きを、スクロールして何枚か貼れば、まとめて読み取って同じ名前は 1 人にまとめます</span></div>
       <div class="tm-shots" id="tmShots"></div>
       <div class="row" style="margin-top:8px">
         <button class="primary" id="tmOcr">文字を読み取る</button>
         <button id="tmShotsClear">画像をクリア</button>
         <span class="muted grow" id="tmOcrSt"></span>
       </div>
-      <p class="muted" style="margin:6px 0 0">黄色い枠の中だけを読み取ります。名前の列（旗アイコンの右からチェックマークの左まで）を囲むと精度が上がります。画像の上をドラッグすると枠を描き直せます（枠は次の画像にも使われます）。</p>
+      <p class="muted" style="margin:6px 0 0">Snipping Tool（<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>）でゲーム内のプレイヤーリスト部分だけを四角く切り抜き、ここに貼り付けてください。画像全体を読み取ります。名前の左右のアイコン・国旗が写っていても、名前の列だけを取り出します。</p>
       <ol class="tm-cands" id="tmCands"></ol>
       <div class="row" id="tmCandOps" style="margin-top:8px" hidden>
         <button class="primary" id="tmCandAdd">✓ チェックした人を未割り当てに追加</button>

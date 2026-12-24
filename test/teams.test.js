@@ -84,6 +84,22 @@ test("OCR の行から名前を取り出す（アイコンのゴミを除き、^
   assert.deepStrictEqual(n, [{ name: "-RUDC- PhongYun", unsure: false }, { name: "SWRPCTF ZILC 1", unsure: true }]);
 });
 
+test("切り抜いたプレイヤーリスト：名前の左右のアイコン・国旗の読み間違いを単語の位置で取り除く", () => {
+  // Snipping Tool で切り抜いたプレイヤーリスト（見出しとアイコンを含む）を tesseract.js で読んだ単語と位置
+  // [文字, x0, x1, 自信]。y は行ごとに 30px の高さとして作る
+  const rows = [[["Player", 30, 140, 96], ["List", 156, 218, 94], ["(60/64)", 232, 374, 94], ["wx", 2492, 2544, 28], ["+", 2574, 2626, 82]], [["(3", 136, 169, 58], ["BrianD1228", 183, 360, 91]], [["“=", 76, 126, 11], ["[TRoV]", 138, 230, 71], ["6", 244, 268, 38], ["beachpounder", 289, 508, 91]], [["==", 76, 126, 85], ["-RUDC-", 138, 242, 84], ["PhongYun", 257, 405, 86], ["xX", 2574, 2618, 40]], [["&", 22, 64, 22], ["DX", 76, 126, 32], ["=HATK2=", 138, 261, 36], ["RRR_S_", 275, 383, 36]], [["a", 22, 64, 22], ["IO", 76, 126, 33], ["\"RUSKS™", 138, 268, 28], ["Cycy#3", 282, 379, 85], ["xX", 2574, 2618, 76]], [["WW", 22, 64, 31], ["=", 76, 126, 28], ["-ZAHAL-", 138, 254, 74], ["guyrot2012", 267, 439, 92]], [["We", 22, 64, 0], ["==", 76, 126, 75], ["SWRP(TF", 137, 315, 66], ["ZLC_1", 327, 411, 61], ["xX", 2574, 2618, 34]], [["?", 92, 110, 81], ["RUSK", 139, 214, 96], ["MOD", 228, 296, 96], ["ACC", 308, 362, 96]], [["<=", 76, 126, 35], ["=ArRz=", 138, 233, 57], ["(2", 245, 277, 71], ["Raket_thunder-", 291, 522, 91]], [["Wy", 22, 64, 0], ["=", 76, 126, 67], ["=HATk=", 138, 241, 88], ["mslp", 255, 326, 91], ["xX", 2574, 2618, 44]], [["WW", 22, 64, 48], ["21%", 76, 126, 41], ["-ZAHAL-", 138, 254, 56], ["Alpie_the_Avali", 266, 496, 89], ["xX", 2574, 2618, 72]], [["2%", 76, 126, 43], ["[BRCM]", 138, 238, 94], ["6", 249, 267, 27], ["lipritas_curuja", 297, 512, 86], ["xX", 2574, 2618, 43]]];
+  const lines = rows.map((ws, i) => ({
+    text: ws.map((w) => w[0]).join(" "),
+    confidence: 50,
+    words: ws.map((w) => ({ text: w[0], confidence: w[3], bbox: { x0: w[1], x1: w[2], y0: i * 50, y1: i * 50 + 30 } })),
+  }));
+  const names = namesFromLines(lines).map((n) => n.name);
+  assert.deepStrictEqual(names, [
+    "BrianD1228", "[TRoV] beachpounder", "-RUDC- PhongYun", "=HATK2= RRR_S_", "^RUSKS^ Cycy#3", "-ZAHAL- guyrot2012",
+    "SWRP(TF ZLC_1", "RUSK MOD ACC", "=ArRz= Raket_thunder-", "=HATk= mslp", "-ZAHAL- Alpie_the_Avali", "[BRCM] lipritas_curuja",
+  ]);
+});
+
 test("組み分けの API（保存・表示切替・ランダム）", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sortie-"));
   const srv = createServer({ port: PORT, dataDir: dir });

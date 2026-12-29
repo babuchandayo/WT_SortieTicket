@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SortieTicket welcome</title>
+<link rel="stylesheet" href="/fonts/rounded/800.css">
+<style>
+  /* ウェルカム演出。画面の右下に、立ち絵＋「はじめまして！ ○○さん」の帯を右から出す。
+     何人も来たときは帯を下に積み上げ（最大枚数を超えたら古い帯から消す）、立ち絵は帯が 1 枚でもある間は出したまま。
+     帯の左端は立ち絵の体の後ろに差し込む（inset）。背景は透過。1920×1080 のブラウザソース前提で px 指定。 */
+  html, body { margin: 0; padding: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  body { font-family: "M PLUS Rounded 1c", "Yu Gothic UI", "Meiryo", sans-serif; font-weight: 800; transform-origin: 0 0; }
+  body.preview {
+    background-color: #2b2f36;
+    background-image: linear-gradient(45deg, #353a42 25%, transparent 25%), linear-gradient(-45deg, #353a42 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #353a42 75%), linear-gradient(-45deg, transparent 75%, #353a42 75%);
+    background-size: 48px 48px; background-position: 0 0, 0 24px, 24px -24px, -24px 0;
+  }
+  .k-first { --c: #25b06a; --c2: #ffe66b; }
+  .k-back { --c: #f08a24; --c2: #fff2b0; }
+  .k-member { --c: #7c4dff; --c2: #ffd54a; }
+
+  #stack { position: absolute; right: 0; bottom: 90px; display: flex; flex-direction: column; gap: 12px; align-items: flex-end; }
+  .plate { position: relative; width: var(--w); min-height: 104px; box-sizing: border-box; padding: 8px 50px 10px var(--pad);
+    display: flex; flex-direction: column; justify-content: center; background: var(--c);
+    clip-path: polygon(60px 0, 100% 0, 100% 100%, 0 100%); border-top: 6px solid var(--c2);
+    animation: plateIn .55s cubic-bezier(.2, 1.4, .4, 1) both; }
+  .plate.out { animation: plateOut .4s ease-in both; }
+  .plate.drop { animation: plateDrop .35s ease-in both; }
+  .label { color: #fff; opacity: .92; font-size: 24px; letter-spacing: .05em; line-height: 1.3; white-space: nowrap; }
+  .label .cnt { color: var(--c2); margin-left: .4em; }
+  .name { color: #fff; font-size: 50px; line-height: 1.12; text-shadow: 0 3px 0 rgba(0,0,0,.2); overflow-wrap: anywhere; }
+  .name small { font-size: .6em; margin-left: 8px; white-space: nowrap; }
+  @keyframes plateIn { from { transform: translateX(110%); } to { transform: none; } }
+  @keyframes plateOut { to { transform: translateX(110%); opacity: 0; } }
+  @keyframes plateDrop { to { opacity: 0; transform: translateY(-30px); } }
+
+  #chara { position: absolute; bottom: 60px; right: var(--cr); z-index: 2; height: var(--ch); width: auto;
+    filter: drop-shadow(0 6px 10px rgba(0,0,0,.4)); transform: translateX(calc(var(--cr) + 120%)); transition: transform .5s cubic-bezier(.2, 1.3, .4, 1); }
+  #chara.in { transform: none; }
+  #chara.out { transition: transform .45s ease-in; }
+  #chara.swap { animation: swap .3s ease; }
+  @keyframes swap { 0% { transform: scale(1); } 40% { transform: scale(1.06) translateY(-8px); } 100% { transform: none; } }
+</style>
+</head>
+<body>
+<img id="chara" alt="" hidden>
+<div id="stack"></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  var preview = q.has("preview");
+  if (preview) document.body.classList.add("preview");
+  var stack = document.getElementById("stack"), chara = document.getElementById("chara");
+  var W = null;          // 設定
+  var queue = [], pumpT = null, outT = null, shownKind = "", shownSrc = "";
+
+  function fitBody() {
+    // プレビューは iframe ごと縮めるので、ここでは何もしない。ブラウザソースの大きさが 1920×1080 でないときは合わせて縮める
+    if (preview) return;
+    var s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    document.body.style.transform = s && Math.abs(s - 1) > 0.001 ? "scale(" + s + ")" : "";
+  }
+  addEventListener("resize", fitBody); fitBody();
+
+  function imgFor(kind) {
+    var im = W.settings.images;
+    return im[kind] || im.first || im.back || im.member || null;
+  }
+  function applySettings() {
+    if (!W) return;
+    var st = W.settings, hasImg = !!imgFor("first");
+    document.body.style.setProperty("--w", st.width + "px");
+    document.body.style.setProperty("--ch", Math.round(444 * st.size / 100) + "px");
+    document.body.style.setProperty("--cr", (st.width - st.inset) + "px");
+    document.body.style.setProperty("--pad", (hasImg ? st.inset + 20 : 90) + "px");
+    updateChara(true);
+  }
+
+  // いま出ている帯から、立ち絵をどの種類にするかを決める
+  function wantKind() {
+    var ps = Array.prototype.filter.call(stack.children, function (p) { return !p.classList.contains("out") && !p.classList.contains("drop"); });
+    if (!ps.length) return "";
+    var mode = W.settings.imageMode;
+    if (mode === "fixed") return "first";
+    if (mode === "latestMember" && ps.some(function (p) { return p.dataset.kind === "member"; })) return "member";
+    return ps[ps.length - 1].dataset.kind;
+  }
+  function updateChara(force) {
+    var k = wantKind();
+    clearTimeout(outT);
+    if (!k) {
+      // 最後の帯が消えたら、少し待ってから立ち絵も右へ戻す
+      outT = setTimeout(function () { chara.classList.add("out"); chara.classList.remove("in"); shownKind = ""; }, 250);
+      return;
+    }
+    var src = imgFor(k);
+    if (!src) { chara.hidden = true; return; }
+    src = "/promo-img/" + src;
+    var was = chara.classList.contains("in");
+    if (src !== shownSrc) { chara.src = src; shownSrc = src; }
+    chara.hidden = false;
+    if (!was) { chara.classList.remove("out"); void chara.offsetWidth; chara.classList.add("in"); }
+    else if (k !== shownKind && !force) { chara.classList.remove("swap"); void chara.offsetWidth; chara.classList.add("swap"); }
+    shownKind = k;
+  }
+
+  // 名前は 1 行のまま縮めて収め、入らなければ 2 行に折り返してさらに縮める
+  function fitName(nm) {
+    var f = 50;
+    nm.style.fontSize = f + "px"; nm.style.whiteSpace = "nowrap";
+    while (nm.scrollWidth > nm.clientWidth && f > 40) { f -= 2; nm.style.fontSize = f + "px"; }
+    if (nm.scrollWidth <= nm.clientWidth) return;
+    nm.style.whiteSpace = ""; f = 40; nm.style.fontSize = f + "px";
+    var lh = function () { return parseFloat(getComputedStyle(nm).lineHeight); };
+    while (nm.offsetHeight > lh() * 2 + 2 && f > 26) { f -= 2; nm.style.fontSize = f + "px"; }
+  }
+
+  function removePlate(p, cls) {
+    if (p.classList.contains("out") || p.classList.contains("drop")) return;
+    clearTimeout(p._t);
+    p.classList.add(cls);
+    setTimeout(function () { p.remove(); }, 420);
+    updateChara();
+  }
+  function addPlate(it) {
+    var p = document.createElement("div");
+    p.className = "plate k-" + it.kind; p.dataset.kind = it.kind;
+    p.innerHTML = '<div class="label"><span class="lb"></span><span class="cnt"></span></div><div class="name"><span class="nm"></span><small>さん</small></div>';
+    p.querySelector(".lb").textContent = it.label;
+    if (it.count > 0) p.querySelector(".cnt").textContent = "×" + it.count;
+    p.querySelector(".nm").textContent = it.name;
+    stack.appendChild(p);
+    fitName(p.querySelector(".name"));
+    // 最大枚数を超えたら、上（古い方）から消す
+    var live = Array.prototype.filter.call(stack.children, function (x) { return !x.classList.contains("out") && !x.classList.contains("drop"); });
+    while (live.length > W.settings.maxPlates) removePlate(live.shift(), "drop");
+    p._t = setTimeout(function () { removePlate(p, "out"); }, W.settings.holdSec * 1000);
+    updateChara();
+    if (document.fonts) document.fonts.ready.then(function () { fitName(p.querySelector(".name")); });
+  }
+  // 一度にたくさん届いても、少しずつずらして積む
+  function pump() {
+    if (!queue.length || !W) { pumpT = null; return; }
+    addPlate(queue.shift());
+    pumpT = setTimeout(pump, 450);
+  }
+  function show(it) { queue.push(it); if (!pumpT) pump(); }
+
+  function onWelcome(d) { if (d && d.welcome) { W = d.welcome; applySettings(); if (!pumpT) pump(); } }
+
+  if (preview) {
+    // 操作画面のプレビュー：状態と出す札を postMessage で受け取る（自分では /events につながない）
+    addEventListener("message", function (ev) {
+      if (ev.origin !== location.origin || !ev.data) return;
+      if (ev.data.type === "welcome-state") onWelcome(ev.data.data);
+      if (ev.data.type === "welcome-show") show(ev.data.item);
+    });
+  } else {
+    var es = new EventSource("/events"), rev = -1;
+    es.addEventListener("welcome", function (ev) {
+      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.rev < rev) return; rev = d.rev; onWelcome(d);
+    });
+    es.addEventListener("welcome-show", function (ev) {
+      var it; try { it = JSON.parse(ev.data); } catch (e) { return; }
+      // つなぎ直したときに古い札が出ないよう、届いてから時間が経ったものは捨てる
+      if (Date.now() - it.at > 30000) return;
+      show(it);
+    });
+  }
+})();
+</script>
+</body>
+</html>

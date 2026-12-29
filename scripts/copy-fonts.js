@@ -1,5 +1,5 @@
 "use strict";
-// 必要なフォント（Oswald 700 / Noto Sans JP 700・900 の woff2 と CSS）だけを src/public/fonts へコピーする。
+// 必要なフォント（Oswald 700 / Noto Sans JP 700・900 / M PLUS Rounded 1c 800 の woff2 と CSS）だけを src/public/fonts へコピーする。
 // フォントパッケージ全体（Noto Sans JP は約85MB）をアプリに同梱しないため。
 const fs = require("fs");
 const path = require("path");
@@ -11,6 +11,8 @@ const sets = [
   { name: "noto", pkg: "@fontsource/noto-sans-jp", css: "900.css", weight: 900 },
   // ビンゴ表示の Bold（700）。同じフォルダに 700.css と 700 の woff2 を足す
   { name: "noto", pkg: "@fontsource/noto-sans-jp", css: "700.css", weight: 700, keep: true },
+  // ウェルカム演出の丸ゴシック（M PLUS Rounded 1c ExtraBold）
+  { name: "rounded", pkg: "@fontsource/m-plus-rounded-1c", css: "800.css", weight: 800 },
 ];
 
 for (const s of sets) {

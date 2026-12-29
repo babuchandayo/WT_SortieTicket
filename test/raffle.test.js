@@ -15,13 +15,13 @@ const ent = (id, name, won) => ({ id, name: name || "P_" + id, won: !!won });
 
 test("sanitizeRaffle は不正な値を補正する", () => {
   const r = sanitizeRaffle({
-    entries: [ent("a", "  '=VOICE=ぴろりん\t "), ent("a", "dup"), ent("<b>", "x".repeat(60), true), { id: "c", name: " " }, null],
+    entries: [ent("a", "  '=TEST=サンプル\t "), ent("a", "dup"), ent("<b>", "x".repeat(60), true), { id: "c", name: " " }, null],
     prize: " Steamギフト\n3000円 ",
     log: [{ at: 1, name: "a", prize: "p" }, { at: "x", name: "b" }],
     list: { visible: "yes", title: 5, text: "A\r\nB\u0007\tギフト\n" },
     settings: { spinSec: 99, volume: -5, sound: "no", hotkey: "R" },
   });
-  assert.deepStrictEqual(r.entries, [{ id: "a", name: "'=VOICE=ぴろりん", won: false }, { id: "b", name: "x".repeat(40), won: true }]);
+  assert.deepStrictEqual(r.entries, [{ id: "a", name: "'=TEST=サンプル", won: false }, { id: "b", name: "x".repeat(40), won: true }]);
   assert.strictEqual(r.prize, "Steamギフト 3000円");
   assert.deepStrictEqual(r.log, [{ at: 1, name: "a", prize: "p" }]);
   assert.deepStrictEqual(r.list, { visible: false, title: "当選者一覧", text: "A\nB\tギフト\n" });
@@ -43,17 +43,17 @@ test("pickWinner は当選済みの人を選ばず、全員当選済みなら nu
 });
 
 test("applyWin は当選者を除外してログに景品付きで残す", () => {
-  const r = sanitizeRaffle({ entries: [ent("a", "Satake_F"), ent("b")], prize: "ギフト" });
+  const r = sanitizeRaffle({ entries: [ent("a", "Sample_A"), ent("b")], prize: "ギフト" });
   const n = applyWin(r, "a", 1000);
   assert.strictEqual(n.entries[0].won, true);
-  assert.deepStrictEqual(n.log, [{ at: 1000, name: "Satake_F", prize: "ギフト" }]);
-  assert.match(logLine(n.log[0]), /\tSatake_F\tギフト$/);
+  assert.deepStrictEqual(n.log, [{ at: 1000, name: "Sample_A", prize: "ギフト" }]);
+  assert.match(logLine(n.log[0]), /\tSample_A\tギフト$/);
 });
 
 test("当選者リストの行を名前と景品に分ける", () => {
-  assert.deepStrictEqual(splitListLine("Satake_F ／ ギフト 3000円"), { name: "Satake_F", prize: "ギフト 3000円" });
-  assert.deepStrictEqual(splitListLine("[KANRU]ToriP\tギフト"), { name: "[KANRU]ToriP", prize: "ギフト" });
-  assert.deepStrictEqual(splitListLine("'=Jet2= yosshiy4416"), { name: "'=Jet2= yosshiy4416", prize: "" });
+  assert.deepStrictEqual(splitListLine("Sample_A ／ ギフト 3000円"), { name: "Sample_A", prize: "ギフト 3000円" });
+  assert.deepStrictEqual(splitListLine("[TEST]Sample_B\tギフト"), { name: "[TEST]Sample_B", prize: "ギフト" });
+  assert.deepStrictEqual(splitListLine("'=TEST= sample_c99"), { name: "'=TEST= sample_c99", prize: "" });
 });
 
 test("抽選会の API（回す・除外・ログ・リスト）", async (t) => {
@@ -68,7 +68,7 @@ test("抽選会の API（回す・除外・ログ・リスト）", async (t) => 
   assert.strictEqual((await fetch(base + "/sounds/raffle-win.mp3")).headers.get("content-type"), "audio/mpeg");
   assert.strictEqual((await fetch(base + "/api/raffle/spin", json())).status, 409);   // 参加者なし
 
-  const raffle = { entries: [ent("a", "Satake_F"), ent("b", "加古")], prize: "ギフト", settings: { spinSec: 3 }, list: { visible: true, title: "当選者", text: "" } };
+  const raffle = { entries: [ent("a", "Sample_A"), ent("b", "見本")], prize: "ギフト", settings: { spinSec: 3 }, list: { visible: true, title: "当選者", text: "" } };
   assert.strictEqual((await fetch(base + "/api/raffle", json({ raffle }, "PUT"))).status, 200);
   let cur = (await (await fetch(base + "/api/raffle")).json()).raffle;
   assert.strictEqual(cur.list.visible, false);   // 表示は PUT では変えない
@@ -110,7 +110,7 @@ test("抽選会の API（回す・除外・ログ・リスト）", async (t) => 
   // テキストのログ（ログを消してもファイルは残る）
   const txt = fs.readFileSync(path.join(dir, "raffle-log.txt"), "utf8").trim().split("\n");
   assert.strictEqual(txt.length, 2);
-  assert.match(txt[0], /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\t(Satake_F|加古)\tギフト$/);
+  assert.match(txt[0], /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\t(Sample_A|見本)\tギフト$/);
   assert.strictEqual((await fetch(base + "/api/raffle/log/clear", json())).status, 200);
   assert.strictEqual(srv.getRaffle().raffle.log.length, 0);
   assert.ok(fs.existsSync(path.join(dir, "raffle-log.txt")));

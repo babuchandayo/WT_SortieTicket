@@ -14,7 +14,7 @@ const KINDS = ["first", "back", "member"];
 const IMAGE_MODES = ["latestMember", "latest", "fixed"];
 const BACK_RULES = ["session", "flag"];
 const LABEL_NAMES = ["first", "back", "memberJoin", "memberContinue", "memberGift", "memberGiftReceived"];
-const LIMITS = { label: 30, name: 60, regulars: 2000, log: 30, minSize: 40, maxSize: 200, minInset: 0, maxInset: 400, minHold: 2, maxHold: 60, minPlates: 1, maxPlates: 6, minWidth: 500, maxWidth: 1400 };
+const LIMITS = { label: 30, name: 60, regulars: 2000, log: 30, minSize: 40, maxSize: 200, minInset: 0, maxInset: 400, minHold: 2, maxHold: 60, minGap: 0, maxGap: 10000, minPlates: 1, maxPlates: 6, minWidth: 500, maxWidth: 1400 };
 
 function defaultLabels() {
   return {
@@ -36,6 +36,7 @@ function defaultWelcomeSettings() {
     width: 880,       // 帯の幅（px）。積み上げたときも全部この幅にそろえる
     holdSec: 8,       // 1 枚の札を出しておく秒数
     maxPlates: 4,     // 同時に積み上げる札の最大数（超えたら古い札から消す）
+    gapMs: 500,       // 続けて来たとき、次の札を出すまでの間隔（ミリ秒）
     backRule: "session",   // 再訪の出し方: session=その配信で初めてコメントした人は全員 / flag=わんコメの再訪の印がある人だけ
     labels: defaultLabels(),
   };
@@ -77,6 +78,7 @@ function sanitizeWelcomeSettings(st) {
     width: int(s.width, LIMITS.minWidth, LIMITS.maxWidth, d.width),
     holdSec: int(s.holdSec, LIMITS.minHold, LIMITS.maxHold, d.holdSec),
     maxPlates: int(s.maxPlates, LIMITS.minPlates, LIMITS.maxPlates, d.maxPlates),
+    gapMs: int(s.gapMs, LIMITS.minGap, LIMITS.maxGap, d.gapMs),
     backRule: pick(s.backRule, BACK_RULES, d.backRule),
     labels,
   };

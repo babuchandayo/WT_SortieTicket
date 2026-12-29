@@ -17,12 +17,13 @@ const ev = (o) => pickEvent(Object.assign({ service: "youtube", userId: "u1", na
 test("sanitizeWelcome は不正な値を補正する", () => {
   const w = sanitizeWelcome({
     on: "yes",
-    settings: { imageMode: "x", images: { first: "../a.png", back: "0123456789abcdef.png" }, size: 999, inset: -5, holdSec: "3", maxPlates: 0, backRule: "z", labels: { first: "  ようこそ\n！ ", back: 3 } },
+    settings: { imageMode: "x", images: { first: "../a.png", back: "0123456789abcdef.png" }, size: 999, inset: -5, holdSec: "3", maxPlates: 0, gapMs: 99999, backRule: "z", labels: { first: "  ようこそ\n！ ", back: 3 } },
     regulars: ["@Fuku", "fuku", "  ", "白銀天狗 でかちち"],
   });
   assert.strictEqual(w.on, true);
   assert.deepStrictEqual(w.settings.images, { first: null, back: "0123456789abcdef.png", member: null });
   assert.deepStrictEqual([w.settings.imageMode, w.settings.size, w.settings.inset, w.settings.holdSec, w.settings.maxPlates, w.settings.backRule], ["latestMember", 200, 0, 3, 1, "session"]);
+  assert.strictEqual(w.settings.gapMs, 10000);
   assert.strictEqual(w.settings.labels.first, "ようこそ ！");
   assert.strictEqual(w.settings.labels.back, "おかえりなさい！");
   assert.deepStrictEqual(w.regulars, ["@Fuku", "白銀天狗 でかちち"]);   // @・大文字小文字の違いは同じ人

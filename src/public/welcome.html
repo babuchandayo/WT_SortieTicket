@@ -140,11 +140,11 @@
     updateChara();
     if (document.fonts) document.fonts.ready.then(function () { fitName(p.querySelector(".name")); });
   }
-  // 一度にたくさん届いても、少しずつずらして積む
+  // 一度にたくさん届いても、設定の間隔（gapMs）ずつずらして積む
   function pump() {
     if (!queue.length || !W) { pumpT = null; return; }
     addPlate(queue.shift());
-    pumpT = setTimeout(pump, 450);
+    pumpT = setTimeout(pump, W.settings.gapMs);
   }
   function show(it) { queue.push(it); if (!pumpT) pump(); }
 

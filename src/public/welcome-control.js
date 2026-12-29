@@ -4,8 +4,8 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var LIM = { size: [40, 200], inset: [0, 400], width: [500, 1400], holdSec: [2, 60], maxPlates: [1, 6] };
-  var UNIT = { size: "%", inset: "px", width: "px", holdSec: "秒", maxPlates: "枚" };
+  var LIM = { size: [40, 200], inset: [0, 400], width: [500, 1400], holdSec: [2, 60], maxPlates: [1, 6], gapMs: [0, 10000] };
+  var UNIT = { size: "%", inset: "px", width: "px", holdSec: "秒", maxPlates: "枚", gapMs: "秒" };
   var KIND_NAME = { first: "初見", back: "再訪", memberJoin: "メンバー加入", memberContinue: "メンバー継続", memberGift: "ギフト", memberGiftReceived: "ギフト受取" };
   var SERVICE_NAME = { youtube: "YouTube", twitch: "Twitch" };
 
@@ -64,7 +64,7 @@
     $("wlOn").textContent = W.on ? "オン（止める）" : "オフ（動かす）";
     $("wlOn").classList.toggle("live", W.on);
     $("wlInfo").textContent = "この配信で迎えた人 " + (data ? data.seen : 0) + " 人";
-    Object.keys(LIM).forEach(function (k) { $("wl-" + k).textContent = st[k] + UNIT[k]; });
+    Object.keys(LIM).forEach(function (k) { $("wl-" + k).textContent = (k === "gapMs" ? (st[k] / 1000).toFixed(1) : st[k]) + UNIT[k]; });
     document.querySelectorAll("#wlMode button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === st.imageMode); });
     document.querySelectorAll("#wlBack button").forEach(function (b) { b.classList.toggle("on", b.dataset.v === st.backRule); });
     document.querySelectorAll("[data-wllabel]").forEach(function (inp) {

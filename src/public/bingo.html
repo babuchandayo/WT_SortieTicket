@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>SortieTicket bingo</title>
+<link rel="stylesheet" href="/fonts/noto/700.css">
+<link rel="stylesheet" href="/fonts/noto/900.css">
+<style>
+  /* ビンゴ表示。n×n のマスに「内容」と「いま/目標」。埋まった（いま=目標）マスと、揃ったライン（縦・横・斜め）のマスで色を変える。
+     揃ったラインの色は、埋まった色より優先する。ボードの幅はブラウザソースの幅に対する %、背景は透過。 */
+  html, body { margin: 0; padding: 0; width: 100vw; height: 100vh; overflow: hidden; background: transparent; }
+  body { font-family: "Noto Sans JP", "Yu Gothic UI", "Meiryo", sans-serif; font-weight: var(--w, 700); }
+  body.preview {
+    background-color: #2b2f36;
+    background-image: linear-gradient(45deg, #353a42 25%, transparent 25%), linear-gradient(-45deg, #353a42 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, #353a42 75%), linear-gradient(-45deg, transparent 75%, #353a42 75%);
+    background-size: 48px 48px; background-position: 0 0, 0 24px, 24px -24px, -24px 0;
+  }
+  #wrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .4s ease; }
+  #wrap.in { opacity: 1; }
+  .board { display: grid; box-sizing: border-box; }
+  .c { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
+       text-align: center; overflow: hidden; transition: background-color .35s, color .35s, border-color .35s, box-shadow .35s; }
+  .c .t { white-space: pre-line; line-height: 1.15; word-break: break-all; padding: 0 6%; }
+  .c .n { line-height: 1.1; margin-top: .15em; font-variant-numeric: tabular-nums; }
+  .c.pop { animation: pop .7s ease; }
+  @keyframes pop { 0% { transform: scale(1); filter: brightness(1); } 35% { transform: scale(1.06); filter: brightness(1.5); } 100% { transform: scale(1); filter: brightness(1); } }
+
+  /* ---- A: 手描きボード風（白地＋赤線） ---- */
+  .A .board { background: #fff; border: var(--bw) solid #e3202a; }
+  .A .c { border: calc(var(--bw) * .6) solid #e3202a; color: #111; }
+  .A .c.fill { background: #ffe45c; }
+  .A .c.line { background: #ff8a1f; color: #fff; text-shadow: 0 0 3px #000, 2px 2px 0 #000; }
+
+  /* ---- B: ダークプレート（タイル＋進捗バー） ---- */
+  .B .board { gap: var(--gap); padding: var(--gap); background: rgba(11,15,20,.8); border-radius: 12px; border: 2px solid rgba(255,255,255,.2); }
+  .B .c { background: #1b232d; border: 2px solid #3a4756; border-radius: 8px; color: #e8edf2; padding-bottom: calc(var(--mk) * .7); }
+  .B .c .n { color: #9fb3c8; }
+  .B .bar { position: absolute; left: 6%; right: 6%; bottom: 7%; height: 5%; min-height: 4px; background: rgba(255,255,255,.1); border-radius: 4px; }
+  .B .bar i { display: block; height: 100%; background: #f5b300; border-radius: 4px; transition: width .35s; }
+  .B .mk { position: absolute; right: 5%; top: 3%; font-size: var(--mk); line-height: 1; }
+  .B .c.fill { background: #1f5a34; border-color: #4fd27a; }
+  .B .c.fill .n { color: #bdf5cf; }
+  .B .c.fill .bar i { background: #4fd27a; }
+  .B .c.fill .mk { color: #4fd27a; }
+  .B .c.line { background: linear-gradient(180deg, #ffcb3d, #e08a00); border-color: #fff3b0; color: #2a1600; box-shadow: 0 0 18px #ffbf2a; }
+  .B .c.line .n { color: #3a2200; }
+  .B .c.line .bar { display: none; }
+  .B .c.line .mk { color: #fff; }
+
+  /* ---- C: 透過シンプル（縁取り文字） ---- */
+  .C .board { gap: var(--gap); }
+  .C .c { border: calc(var(--bw) * .8) solid #fff; border-radius: 4px; color: #fff; background: rgba(0,0,0,.25);
+          text-shadow: -3px -3px 0 #000, 3px -3px 0 #000, -3px 3px 0 #000, 3px 3px 0 #000, 0 3px 0 #000, 0 -3px 0 #000, 3px 0 0 #000, -3px 0 0 #000; }
+  .C .c.fill { background: rgba(30,136,229,.8); }
+  .C .c.line { background: rgba(229,57,53,.87); border-color: #ffd54f; box-shadow: 0 0 0 3px #ffd54f; }
+</style>
+</head>
+<body>
+<div id="wrap"><div class="board" id="board"></div></div>
+<script>
+(function () {
+  "use strict";
+  var q = new URLSearchParams(location.search);
+  if (q.has("preview")) document.body.classList.add("preview");
+  var wrap = document.getElementById("wrap"), board = document.getElementById("board");
+  var cur = null, prevLine = null, prevSize = 0;
+
+  function lines(n) {
+    var out = [], r, c, l;
+    for (r = 0; r < n; r++) { l = []; for (c = 0; c < n; c++) l.push(r * n + c); out.push(l); }
+    for (c = 0; c < n; c++) { l = []; for (r = 0; r < n; r++) l.push(r * n + c); out.push(l); }
+    l = []; for (r = 0; r < n; r++) l.push(r * n + r); out.push(l);
+    l = []; for (r = 0; r < n; r++) l.push(r * n + (n - 1 - r)); out.push(l);
+    return out;
+  }
+  function filled(c) { return c.cur >= c.goal; }
+
+  // マスの大きさに合わせて文字を縮める（はみ出さなくなるまで）
+  function fit(el, cw, ch) {
+    var t = el.querySelector(".t"), nEl = el.querySelector(".n");
+    var fs = ch * 0.19, ns = ch * 0.24;
+    for (var i = 0; i < 30; i++) {
+      t.style.fontSize = fs + "px"; nEl.style.fontSize = ns + "px";
+      var h = t.offsetHeight + nEl.offsetHeight + ns * 0.15;
+      if (h <= ch * (el.querySelector(".bar") ? 0.7 : 0.84) && t.scrollWidth <= t.clientWidth + 1) break;
+      fs *= 0.92; ns = Math.max(ns * 0.95, ch * 0.16);
+    }
+  }
+
+  function render() {
+    if (!cur) return;
+    var b = cur, n = b.size, st = b.settings;
+    document.body.className = (q.has("preview") ? "preview " : "") + st.style;
+    document.body.style.setProperty("--w", st.weight);
+    wrap.classList.toggle("in", b.visible);
+
+    var W = window.innerWidth * st.width / 100;
+    var cw = W / n, ch = cw * 0.68;
+    // 高さが足りないときは画面に収まるまで縮める
+    var maxH = window.innerHeight * 0.96;
+    if (ch * n > maxH) { ch = maxH / n; cw = ch / 0.68; W = cw * n; }
+    var bw = Math.max(2, Math.round(cw * 0.02)), gap = Math.max(3, Math.round(cw * 0.03));
+    board.style.setProperty("--bw", bw + "px");
+    board.style.setProperty("--gap", gap + "px");
+    board.style.setProperty("--mk", Math.round(ch * 0.15) + "px");
+    var inner = st.style === "A" ? cw : cw - gap;
+    board.style.gridTemplateColumns = "repeat(" + n + ", " + inner + "px)";
+    board.style.gridAutoRows = (st.style === "A" ? ch : ch - gap) + "px";
+
+    var onLine = {};
+    lines(n).forEach(function (l) { if (l.every(function (i) { return filled(b.cells[i]); })) l.forEach(function (i) { onLine[i] = true; }); });
+
+    if (board.children.length !== n * n) { board.innerHTML = ""; for (var k = 0; k < n * n; k++) board.appendChild(document.createElement("div")); }
+    b.cells.forEach(function (c, i) {
+      var el = board.children[i], f = filled(c), L = !!onLine[i];
+      el.className = "c" + (L ? " line" : f ? " fill" : "");
+      var html = '<div class="t"></div><div class="n"></div>';
+      if (st.style === "B") html += '<div class="bar"><i></i></div><div class="mk"></div>';
+      el.innerHTML = html;
+      el.querySelector(".t").textContent = c.text;
+      el.querySelector(".n").textContent = c.cur + "/" + c.goal;
+      if (st.style === "B") {
+        el.querySelector(".bar i").style.width = Math.min(100, c.cur / c.goal * 100) + "%";
+        el.querySelector(".mk").textContent = L ? "★" : f ? "✔" : "";
+      }
+      // 新しく揃ったラインのマスだけ光らせる（開いた直後・大きさを変えた直後は光らせない）
+      if (L && prevLine && prevSize === n && !prevLine[i]) { void el.offsetWidth; el.classList.add("pop"); }
+      fit(el, st.style === "A" ? cw : cw - gap, st.style === "A" ? ch : ch - gap);
+    });
+    prevLine = onLine; prevSize = n;
+  }
+
+  var rev = -1;
+  function apply(b) { if (b && b.settings && Array.isArray(b.cells)) { cur = b; render(); } }
+  if (q.has("preview")) {
+    // 操作画面のプレビュー：状態を postMessage で受け取る（同じ相手への接続数の上限にかからないよう、自分では接続しない）
+    window.addEventListener("message", function (ev) {
+      if (ev.origin !== location.origin || !ev.data || ev.data.type !== "bingo-state") return;
+      apply(ev.data.bingo);
+    });
+  }
+  if (!q.has("preview") || q.has("live")) {
+    var es = new EventSource("/events");
+    es.addEventListener("bingo", function (ev) {
+      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.rev < rev) return;
+      rev = d.rev; apply(d.bingo);
+    });
+  }
+  window.addEventListener("resize", function () { refit(); });
+  // 文字ごとのフォントファイルは使うときに読み込まれるので、読み込み終わったら大きさを合わせ直す
+  function refit() { var p = prevLine; prevLine = null; render(); prevLine = p; }
+  if (document.fonts) { document.fonts.ready.then(refit); document.fonts.addEventListener("loadingdone", refit); }
+})();
+</script>
+</body>
+</html>

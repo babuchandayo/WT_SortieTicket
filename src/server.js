@@ -42,6 +42,9 @@
 //   POST /api/gallery/show        … 指定した画像を出す（{ id }）
 //   POST /api/gallery/step        … 前/次の画像を出す（{ dir: 1 | -1 }）
 //   POST /api/gallery/toggle      … 表示/非表示の切り替え（{ visible } で指定、なければ反転）
+//   GET  /bingo                   … ビンゴ表示のオーバーレイ
+//   GET  /api/bingo               … ビンゴの現在の状態
+//   PUT  /api/bingo               … ビンゴの更新（マス・大きさ・表示/非表示・見た目をまとめて）
 //   画像のアップロードは告知スライドと同じ POST /api/promo/image、配信は /promo-img/<name>
 const http = require("http");
 const fs = require("fs");
@@ -55,6 +58,7 @@ const { sanitizeSlot, defaultSlot, pickNext, usedSlotImages } = require("./slot"
 const { sanitizeTeams, defaultTeams, shuffleTeams } = require("./teams");
 const { sanitizeRaffle, defaultRaffle, pickWinner, applyWin, logLine } = require("./raffle");
 const { sanitizeGallery, defaultGallery, showItem, stepItem, toggleGallery, usedGalleryImages } = require("./gallery");
+const { sanitizeBingo, defaultBingo } = require("./bingo");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -134,6 +138,12 @@ function createServer(opts) {
   if (galleryFile) {
     try { gallery = sanitizeGallery(JSON.parse(fs.readFileSync(galleryFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  const bingoFile = opts.dataDir ? path.join(opts.dataDir, "bingo.json") : null;
+  let brev = 0;
+  let bingo = defaultBingo();
+  if (bingoFile) {
+    try { bingo = sanitizeBingo(JSON.parse(fs.readFileSync(bingoFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
   // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライド・スロット告知・画像表示で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
@@ -166,6 +176,7 @@ function createServer(opts) {
   function persistTeams() { saveLater(teamsFile, () => teams); }
   function persistRaffle() { saveLater(raffleFile, () => raffle); }
   function persistGallery() { saveLater(galleryFile, () => gallery); }
+  function persistBingo() { saveLater(bingoFile, () => bingo); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
@@ -175,6 +186,7 @@ function createServer(opts) {
   function teamsPayload() { return JSON.stringify({ rev: trev, teams }); }
   function rafflePayload() { return JSON.stringify({ rev: rrev, raffle, spin: raffleSpin, now: Date.now() }); }
   function galleryPayload() { return JSON.stringify({ rev: grev, gallery }); }
+  function bingoPayload() { return JSON.stringify({ rev: brev, bingo }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
@@ -384,6 +396,7 @@ function createServer(opts) {
       res.write("event: teams\ndata: " + teamsPayload() + "\n\n");
       res.write("event: raffle\ndata: " + rafflePayload() + "\n\n");
       res.write("event: gallery\ndata: " + galleryPayload() + "\n\n");
+      res.write("event: bingo\ndata: " + bingoPayload() + "\n\n");
       clients.add(res);
       req.on("close", () => clients.delete(res));
       return;
@@ -593,6 +606,20 @@ function createServer(opts) {
         send(res, 200, JSON.stringify({ rev: grev, visible: gallery.visible }), "application/json");
       });
     }
+    if (p === "/api/bingo") {
+      if (req.method === "GET") return send(res, 200, bingoPayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          let next;
+          try { next = sanitizeBingo(j.bingo); } catch (e) { return send(res, 400, "bad request"); }
+          bingo = next; brev++;
+          persistBingo();
+          sendAll("bingo", bingoPayload());
+          send(res, 200, JSON.stringify({ rev: brev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
     if (p === "/api/subs") {
       if (req.method === "GET") return send(res, 200, subsPayload(), "application/json");
       if (req.method === "PUT") {
@@ -671,6 +698,7 @@ function createServer(opts) {
     }
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
     if (p === "/gallery") return serveFile(res, path.join(publicDir, "gallery.html"));
+    if (p === "/bingo") return serveFile(res, path.join(publicDir, "bingo.html"));
     if (p === "/teams") return serveFile(res, path.join(publicDir, "teams.html"));
     if (p === "/raffle") return serveFile(res, path.join(publicDir, "raffle.html"));
     if (p === "/raffle-list") return serveFile(res, path.join(publicDir, "raffle-list.html"));
@@ -704,6 +732,7 @@ function createServer(opts) {
     galleryStep,
     galleryToggle,
     onGalleryChange(fn) { galleryListeners.add(fn); return () => galleryListeners.delete(fn); },
+    getBingo: () => ({ rev: brev, bingo }),
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },

@@ -283,6 +283,21 @@
   .rf-log li .t { color: var(--muted); font-family: Consolas, monospace; font-size: 12px; white-space: nowrap; }
   .rf-log li .pz { color: var(--gauge); }
   /* 画像表示 */
+  /* ビンゴ */
+  .bg-top { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .bg-show { font-size: 16px; font-weight: 800; padding: 10px 20px; min-width: 7.5em; }
+  .bg-show.live { background: #6b1d24; border-color: #e5484d; }
+  .bg-grid { display: grid; gap: 6px; }
+  .bg-cell { background: #232933; border: 2px solid #2e353f; border-radius: 8px; padding: 5px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .bg-cell.fill { border-color: #d9b400; background: #3a3415; }
+  .bg-cell.line { border-color: #ff8a1f; background: #4a2a0e; }
+  .bg-cell textarea { min-height: 0; height: 3.4em; padding: 3px 5px; font-size: 13px; line-height: 1.25; resize: none; width: 100%; box-sizing: border-box; }
+  .bg-cnt { display: flex; align-items: center; gap: 3px; justify-content: center; flex-wrap: wrap; }
+  .bg-cnt button { padding: 2px 0; width: 26px; font-weight: 700; }
+  .bg-cnt .cur { min-width: 1.6em; text-align: center; font-weight: 800; font-size: 16px; font-variant-numeric: tabular-nums; }
+  .bg-cnt input { width: 3.2em; padding: 2px 4px; text-align: center; }
+  .bg-pv { border-radius: 8px; overflow: hidden; border: 1px solid var(--line); position: relative; }
+  .bg-pv iframe { border: 0; width: 1920px; height: 1080px; transform-origin: 0 0; position: absolute; left: 0; top: 0; }
   .gl-now { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
   .gl-now .nm { flex: 1 1 10em; min-width: 0; font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .gl-now .nm b { color: var(--gauge); }
@@ -328,6 +343,7 @@
     <button role="tab" id="tabBtn-teams" aria-controls="tab-teams" aria-selected="false">組み分け</button>
     <button role="tab" id="tabBtn-raffle" aria-controls="tab-raffle" aria-selected="false">抽選会</button>
     <button role="tab" id="tabBtn-gallery" aria-controls="tab-gallery" aria-selected="false">画像表示</button>
+    <button role="tab" id="tabBtn-bingo" aria-controls="tab-bingo" aria-selected="false">ビンゴ</button>
   </nav>
 
   <div class="tabpanel" id="tab-rank" role="tabpanel">
@@ -817,6 +833,51 @@
       <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1920 / 高さ 1080（画面全体）にして、上の「大きさ」と「配置」で合わせるのがおすすめです。背景は透過です。</p>
     </section>
   </div>
+  <div class="tabpanel" id="tab-bingo" role="tabpanel" hidden>
+    <section>
+      <div class="bg-top">
+        <button class="bg-show" id="bgShow"></button>
+        <span class="muted">マスの数</span>
+        <div class="seg2" id="bgSize"></div>
+        <span class="grow"></span>
+        <button id="bgReset">進み具合を 0 に</button>
+        <button class="warn" id="bgClear">全部消す</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0" id="bgInfo"></p>
+    </section>
+
+    <section>
+      <h2>マス（内容と いま / 目標）</h2>
+      <div class="bg-grid" id="bgGrid"></div>
+      <p class="muted" style="margin:6px 0 0">内容は Enter で改行できます（3 行まで）。「−／＋」で今の数を変え、右の欄に目標の数を入れます。いま＝目標でそのマスが「埋まった」色、縦・横・斜めのどれか 1 列が全部埋まると「揃った」色になります（揃った色が優先）。</p>
+    </section>
+
+    <section>
+      <h2>プレビュー（配信に映る見た目）</h2>
+      <div class="bg-pv" id="bgPvWrap"><iframe id="bgPreview" src="/bingo?preview" title="ビンゴのプレビュー"></iframe></div>
+    </section>
+
+    <section>
+      <h2>表示設定</h2>
+      <div class="ed-grid">
+        <span class="lab2">見た目</span>
+        <div><div class="seg2" id="bgStyle"><button data-v="A">A 白地＋赤線</button><button data-v="B">B ダークタイル</button><button data-v="C">C 透過・縁取り</button></div></div>
+        <span class="lab2">文字の太さ</span>
+        <div><div class="seg2" id="bgWeight"><button data-v="700">太字（Bold）</button><button data-v="900">極太（Black）</button></div></div>
+        <span class="lab2">大きさ</span>
+        <div class="row"><span class="stepper"><button data-bgw="-5">−</button><output id="bgWidth"></output><button data-bgw="5">＋</button></span><span class="muted">画面の幅に対するボードの幅（高さは自動、画面に収まるよう縮みます）</span></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>オーバーレイ URL</h2>
+      <div class="row">
+        <span class="url grow" id="bgUrl"></span>
+        <button id="copyBgUrl" class="primary">コピー</button>
+      </div>
+      <p class="muted" style="margin:8px 0 0">OBS のブラウザソースにこの URL を貼り付けてください（「ローカルファイル」はチェックを外す）。幅 1920 / 高さ 1080 にして、ボードは中央に出ます。位置は OBS 側で動かしてください。背景は透過です。</p>
+    </section>
+  </div>
 </main>
 <div class="toast" id="toast"></div>
 
@@ -1193,7 +1254,7 @@
 
 
   // ==== タブ ====
-  var TABS = ["rank", "counter", "promo", "slot", "teams", "raffle", "gallery"];
+  var TABS = ["rank", "counter", "promo", "slot", "teams", "raffle", "gallery", "bingo"];
   var activeTab = TABS.indexOf(loadLocal("sortie-tab", "rank")) >= 0 ? loadLocal("sortie-tab", "rank") : "rank";
   function showTab(name) {
     activeTab = name;
@@ -1202,7 +1263,7 @@
       $("tabBtn-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
     });
     saveLocal("sortie-tab", name);
-    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (name === "raffle") { if (window.sortieRaffleFit) window.sortieRaffleFit(); } else if (name === "gallery") { if (window.sortieGalleryFit) window.sortieGalleryFit(); } else if (window.sortieTeamsFit) window.sortieTeamsFit();
+    if (name === "rank") fitPreview(); else if (name === "counter") fitCPreview(); else if (name === "promo") fitPPreview(); else if (name === "slot") fitSPreview(); else if (name === "raffle") { if (window.sortieRaffleFit) window.sortieRaffleFit(); } else if (name === "gallery") { if (window.sortieGalleryFit) window.sortieGalleryFit(); } else if (name === "bingo") { if (window.sortieBingoFit) window.sortieBingoFit(); } else if (window.sortieTeamsFit) window.sortieTeamsFit();
   }
   TABS.forEach(function (t) { $("tabBtn-" + t).onclick = function () { showTab(t); }; });
 
@@ -2177,5 +2238,6 @@
 <script src="/teams-control.js"></script>
 <script src="/raffle-control.js"></script>
 <script src="/gallery-control.js"></script>
+<script src="/bingo-control.js"></script>
 </body>
 </html>

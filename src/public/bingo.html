@@ -21,7 +21,7 @@
   .board { display: grid; box-sizing: border-box; }
   .c { position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center;
        text-align: center; overflow: hidden; transition: background-color .35s, color .35s, border-color .35s, box-shadow .35s; }
-  .c .t { white-space: pre-line; line-height: 1.15; word-break: break-all; padding: 0 6%; }
+  .c .t { white-space: pre; line-height: 1.15; padding: 0 6%; max-width: 100%; box-sizing: border-box; }
   .c .n { line-height: 1.1; margin-top: .15em; font-variant-numeric: tabular-nums; }
   .c.pop { animation: pop .7s ease; }
   @keyframes pop { 0% { transform: scale(1); filter: brightness(1); } 35% { transform: scale(1.06); filter: brightness(1.5); } 100% { transform: scale(1); filter: brightness(1); } }

@@ -45,6 +45,13 @@
 //   GET  /bingo                   … ビンゴ表示のオーバーレイ
 //   GET  /api/bingo               … ビンゴの現在の状態
 //   PUT  /api/bingo               … ビンゴの更新（マス・大きさ・表示/非表示・見た目をまとめて）
+//   GET  /welcome                 … ウェルカム演出（初見・再訪・メンバー加入）のオーバーレイ
+//   GET  /api/welcome             … ウェルカム演出の設定・常連リスト・直近に届いたコメントの記録
+//   PUT  /api/welcome             … ウェルカム演出の設定・常連リストの更新（操作画面から）
+//   POST /api/welcome/event       … わんコメのプラグインからコメントを受け取る（{ comments: [...] }、必要な項目だけ）
+//   POST /api/welcome/test        … テスト出力（{ kind, name }）
+//   POST /api/welcome/reset       … この配信で迎えた人の記録を消す（次のコメントでもう一度迎える）
+//   POST /api/welcome/log/clear   … 直近に届いたコメントの記録を消す
 //   画像のアップロードは告知スライドと同じ POST /api/promo/image、配信は /promo-img/<name>
 const http = require("http");
 const fs = require("fs");
@@ -59,6 +66,7 @@ const { sanitizeTeams, defaultTeams, shuffleTeams } = require("./teams");
 const { sanitizeRaffle, defaultRaffle, pickWinner, applyWin, logLine } = require("./raffle");
 const { sanitizeGallery, defaultGallery, showItem, stepItem, toggleGallery, usedGalleryImages } = require("./gallery");
 const { sanitizeBingo, defaultBingo } = require("./bingo");
+const { sanitizeWelcome, defaultWelcome, pickEvent, classify, usedWelcomeImages, KINDS: WELCOME_KINDS, LIMITS: WELCOME_LIMITS } = require("./welcome");
 const { sanitizeSubs, defaultSubs, applySubsSettings, ensureBase, publicSubs, currentCount, dayOf, subsStatus, count: subsCount } = require("./subs");
 
 const MIME = {
@@ -144,12 +152,19 @@ function createServer(opts) {
   if (bingoFile) {
     try { bingo = sanitizeBingo(JSON.parse(fs.readFileSync(bingoFile, "utf8"))); } catch (e) { /* 初回起動など */ }
   }
+  const welcomeFile = opts.dataDir ? path.join(opts.dataDir, "welcome.json") : null;
+  let wrev = 0;
+  let welcome = defaultWelcome();
+  if (welcomeFile) {
+    try { welcome = sanitizeWelcome(JSON.parse(fs.readFileSync(welcomeFile, "utf8"))); } catch (e) { /* 初回起動など */ }
+  }
   // どのスライドからも使われなくなった画像は起動時に片付ける（告知スライド・スロット告知・画像表示で同じフォルダを使う）
   // （起動中は消さない。削除したスライドを作り直したときなどに残っていた方が安全なため）
   try {
     const used = usedImages(promo);
     for (const f of usedSlotImages(slot)) used.add(f);
     for (const f of usedGalleryImages(gallery)) used.add(f);
+    for (const f of usedWelcomeImages(welcome)) used.add(f);
     for (const f of fs.readdirSync(imageDir)) if (IMAGE_RE.test(f) && !used.has(f)) fs.unlinkSync(path.join(imageDir, f));
   } catch (e) { /* フォルダがまだない */ }
 
@@ -177,6 +192,7 @@ function createServer(opts) {
   function persistRaffle() { saveLater(raffleFile, () => raffle); }
   function persistGallery() { saveLater(galleryFile, () => gallery); }
   function persistBingo() { saveLater(bingoFile, () => bingo); }
+  function persistWelcome() { saveLater(welcomeFile, () => welcome); }
 
   const clients = new Set();
   function payload() { return JSON.stringify({ rev, state }); }
@@ -187,6 +203,7 @@ function createServer(opts) {
   function rafflePayload() { return JSON.stringify({ rev: rrev, raffle, spin: raffleSpin, now: Date.now() }); }
   function galleryPayload() { return JSON.stringify({ rev: grev, gallery }); }
   function bingoPayload() { return JSON.stringify({ rev: brev, bingo }); }
+  function welcomePayload() { return JSON.stringify({ rev: wrev, welcome, log: welcomeLog, seen: welcomeSeen.size }); }
   function slotPayload() { return JSON.stringify({ rev: srev, slot, spin: lastSpin, now: Date.now() }); }
   function sendAll(event, data) {
     const msg = "event: " + event + "\ndata: " + data + "\n\n";
@@ -324,6 +341,33 @@ function createServer(opts) {
   function galleryStep(dir) { const n = stepItem(gallery, dir); if (n) setGallery(n); return n; }
   function galleryToggle(visible) { const n = toggleGallery(gallery, visible); if (n) setGallery(n); return n; }
 
+  // ---- ウェルカム演出 ----
+  // 迎えた人の記録（welcomeSeen）と、直近に届いたコメントの記録（welcomeLog）はメモリだけに持つ（アプリを閉じれば消える）。
+  // 記録は判定に使った項目だけで、コメント本文は受け取らない
+  const welcomeSeen = new Set();
+  let welcomeLog = [];
+  let welcomeSeq = 0;
+  function setWelcome(next) { welcome = next; wrev++; persistWelcome(); sendAll("welcome", welcomePayload()); }
+  function welcomeShow(item) {
+    const label = welcome.settings.labels[item.labelKey] || "";
+    const shown = { seq: ++welcomeSeq, kind: item.kind, label, name: item.name, count: item.count || 0, test: !!item.test, at: Date.now() };
+    sendAll("welcome-show", JSON.stringify(shown));
+    return shown;
+  }
+  function welcomeEvents(list) {
+    const out = [];
+    for (const raw of list) {
+      const ev = pickEvent(raw);
+      if (!ev) continue;
+      const r = welcome.on ? classify(ev, welcome, welcomeSeen) : null;
+      welcomeLog.push(Object.assign({ at: Date.now(), result: r ? r.labelKey : "" }, ev));
+      if (r) out.push(welcomeShow(r));
+    }
+    if (welcomeLog.length > WELCOME_LIMITS.log) welcomeLog = welcomeLog.slice(-WELCOME_LIMITS.log);
+    wrev++; sendAll("welcome", welcomePayload());
+    return out;
+  }
+
   // ---- 登録者カウンター ----
   const subsListeners = new Set();
   let lastStatus = "";
@@ -397,6 +441,7 @@ function createServer(opts) {
       res.write("event: raffle\ndata: " + rafflePayload() + "\n\n");
       res.write("event: gallery\ndata: " + galleryPayload() + "\n\n");
       res.write("event: bingo\ndata: " + bingoPayload() + "\n\n");
+      res.write("event: welcome\ndata: " + welcomePayload() + "\n\n");
       clients.add(res);
       req.on("close", () => clients.delete(res));
       return;
@@ -620,6 +665,52 @@ function createServer(opts) {
       }
       return send(res, 405, "method not allowed");
     }
+    if (p === "/api/welcome") {
+      if (req.method === "GET") return send(res, 200, welcomePayload(), "application/json");
+      if (req.method === "PUT") {
+        return readJson(req, res, (j) => {
+          let next;
+          try { next = sanitizeWelcome(j.welcome); } catch (e) { return send(res, 400, "bad request"); }
+          setWelcome(next);
+          send(res, 200, JSON.stringify({ rev: wrev }), "application/json");
+        });
+      }
+      return send(res, 405, "method not allowed");
+    }
+    if (p === "/api/welcome/event") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      // 送ってくるのはわんコメのプラグイン（Node.js なので Origin なし）。Web サイトからは readJson の Origin 確認で断る
+      return readJson(req, res, (j) => {
+        const list = j && Array.isArray(j.comments) ? j.comments.slice(0, 200) : null;
+        if (!list) return send(res, 400, "bad request");
+        const shown = welcomeEvents(list);
+        send(res, 200, JSON.stringify({ shown: shown.length }), "application/json");
+      });
+    }
+    if (p === "/api/welcome/test") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, (j) => {
+        const kind = j && WELCOME_KINDS.indexOf(j.kind) >= 0 ? j.kind : "first";
+        const name = (j && typeof j.name === "string" ? j.name : "").replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, WELCOME_LIMITS.name) || "テストさん";
+        const labelKey = kind === "member" ? (j && /^member(Join|Continue|Gift|GiftReceived)$/.test(j.labelKey) ? j.labelKey : "memberJoin") : kind;
+        const shown = welcomeShow({ kind, labelKey, name, count: labelKey === "memberGift" ? 5 : 0, test: true });
+        send(res, 200, JSON.stringify(shown), "application/json");
+      });
+    }
+    if (p === "/api/welcome/reset") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, () => {
+        welcomeSeen.clear(); wrev++; sendAll("welcome", welcomePayload());
+        send(res, 200, "{}", "application/json");
+      });
+    }
+    if (p === "/api/welcome/log/clear") {
+      if (req.method !== "POST") return send(res, 405, "method not allowed");
+      return readJson(req, res, () => {
+        welcomeLog = []; wrev++; sendAll("welcome", welcomePayload());
+        send(res, 200, "{}", "application/json");
+      });
+    }
     if (p === "/api/subs") {
       if (req.method === "GET") return send(res, 200, subsPayload(), "application/json");
       if (req.method === "PUT") {
@@ -699,6 +790,7 @@ function createServer(opts) {
     if (p === "/promo") return serveFile(res, path.join(publicDir, "promo.html"));
     if (p === "/gallery") return serveFile(res, path.join(publicDir, "gallery.html"));
     if (p === "/bingo") return serveFile(res, path.join(publicDir, "bingo.html"));
+    if (p === "/welcome") return serveFile(res, path.join(publicDir, "welcome.html"));
     if (p === "/teams") return serveFile(res, path.join(publicDir, "teams.html"));
     if (p === "/raffle") return serveFile(res, path.join(publicDir, "raffle.html"));
     if (p === "/raffle-list") return serveFile(res, path.join(publicDir, "raffle-list.html"));
@@ -733,6 +825,7 @@ function createServer(opts) {
     galleryToggle,
     onGalleryChange(fn) { galleryListeners.add(fn); return () => galleryListeners.delete(fn); },
     getBingo: () => ({ rev: brev, bingo }),
+    getWelcome: () => ({ rev: wrev, welcome, log: welcomeLog, seen: welcomeSeen.size }),
     getSubs: () => ({ rev: subrev, subs, view: publicSubs(subs), status: subsStatus(subs, Date.now()) }),
     setSubsReading,
     onSubsChange(fn) { subsListeners.add(fn); return () => subsListeners.delete(fn); },

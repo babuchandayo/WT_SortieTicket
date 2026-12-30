@@ -37,6 +37,8 @@ test("classify: 初見・再訪・常連・メンバー、同じ人は 1 配信 
   assert.deepStrictEqual(classify(ev({ isFirstTime: true }), w, seen), { kind: "first", labelKey: "first", name: "@kuu539", count: 0 });
   assert.strictEqual(classify(ev({ isFirstTime: false }), w, seen), null);                 // 2 回目のコメントは出さない
   assert.strictEqual(classify(ev({ userId: "u2", name: "だいちゃん" }), w, seen).kind, "back");
+  // わんコメは再訪の人にも初コメの印を付ける。再訪の印があれば初見ではなく再訪
+  assert.strictEqual(classify(ev({ userId: "u6", name: "@寝鈴ばぶ", isFirstTime: true, isRepeater: true }), w, seen).kind, "back");
   // 常連リストにいれば、わんコメで初コメ扱いでも再訪
   assert.strictEqual(classify(ev({ userId: "u3", name: "@fukutaroh_satake", isFirstTime: true }), w, seen).kind, "back");
   // メンバー加入は、迎えた後でも出す

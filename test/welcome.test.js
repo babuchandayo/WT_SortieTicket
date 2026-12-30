@@ -17,12 +17,13 @@ const ev = (o) => pickEvent(Object.assign({ service: "youtube", userId: "u1", na
 test("sanitizeWelcome は不正な値を補正する", () => {
   const w = sanitizeWelcome({
     on: "yes",
-    settings: { imageMode: "x", images: { first: "../a.png", back: "0123456789abcdef.png" }, size: 999, inset: -5, holdSec: "3", maxPlates: 0, backRule: "z", labels: { first: "  ようこそ\n！ ", back: 3 } },
+    settings: { imageMode: "x", images: { first: "../a.png", back: "0123456789abcdef.png" }, size: 999, inset: -5, holdSec: "3", maxPlates: 0, gapMs: 99999, backRule: "z", labels: { first: "  ようこそ\n！ ", back: 3 } },
     regulars: ["@Fuku", "fuku", "  ", "白銀天狗 でかちち"],
   });
   assert.strictEqual(w.on, true);
   assert.deepStrictEqual(w.settings.images, { first: null, back: "0123456789abcdef.png", member: null });
   assert.deepStrictEqual([w.settings.imageMode, w.settings.size, w.settings.inset, w.settings.holdSec, w.settings.maxPlates, w.settings.backRule], ["latestMember", 200, 0, 3, 1, "session"]);
+  assert.strictEqual(w.settings.gapMs, 10000);
   assert.strictEqual(w.settings.labels.first, "ようこそ ！");
   assert.strictEqual(w.settings.labels.back, "おかえりなさい！");
   assert.deepStrictEqual(w.regulars, ["@Fuku", "白銀天狗 でかちち"]);   // @・大文字小文字の違いは同じ人
@@ -100,12 +101,13 @@ test("ウェルカムの API とわんコメのプラグイン（通し）", asy
 
   // プラグインに、わんコメから届く形のコメントを渡す
   plugin.init({}, {});
-  plugin.subscribe("comments", [
+  // わんコメ本体と同じく { comments: [...], userNameMap, options } に包んで渡す
+  plugin.subscribe("comments", { userNameMap: {}, options: {}, comments: [
     { id: "1", service: "youtube", name: "@b0chan00", data: { userId: "UC1", name: "@b0chan00", comment: "こんばんは（本文は送られない）", isFirstTime: true } },
     { id: "2", service: "youtube", name: "@new", data: { userId: "UC2", name: "@new", comment: "初見です", isFirstTime: true } },
     { id: "3", service: "youtube", name: "@new", data: { userId: "UC2", name: "@new", comment: "2回目" } },
     { id: "4", service: "twitch", name: "sub", data: { userId: "T1", name: "subber", subType: "sub" } },
-  ]);
+  ] });
   await new Promise((r) => setTimeout(r, 300));
   assert.deepStrictEqual(shows.map((s) => [s.kind, s.label, s.name]), [
     ["back", "おかえりなさい！", "@b0chan00"],     // 常連リストにいる

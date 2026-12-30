@@ -101,12 +101,13 @@ test("ウェルカムの API とわんコメのプラグイン（通し）", asy
 
   // プラグインに、わんコメから届く形のコメントを渡す
   plugin.init({}, {});
-  plugin.subscribe("comments", [
+  // わんコメ本体と同じく { comments: [...], userNameMap, options } に包んで渡す
+  plugin.subscribe("comments", { userNameMap: {}, options: {}, comments: [
     { id: "1", service: "youtube", name: "@b0chan00", data: { userId: "UC1", name: "@b0chan00", comment: "こんばんは（本文は送られない）", isFirstTime: true } },
     { id: "2", service: "youtube", name: "@new", data: { userId: "UC2", name: "@new", comment: "初見です", isFirstTime: true } },
     { id: "3", service: "youtube", name: "@new", data: { userId: "UC2", name: "@new", comment: "2回目" } },
     { id: "4", service: "twitch", name: "sub", data: { userId: "T1", name: "subber", subType: "sub" } },
-  ]);
+  ] });
   await new Promise((r) => setTimeout(r, 300));
   assert.deepStrictEqual(shows.map((s) => [s.kind, s.label, s.name]), [
     ["back", "おかえりなさい！", "@b0chan00"],     // 常連リストにいる

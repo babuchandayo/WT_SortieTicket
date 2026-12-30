@@ -35,12 +35,16 @@ function pick(c) {
   };
 }
 
-// subscribe の引数は配列のことも 1 件のこともあるので、どちらでも拾う
+// わんコメは subscribe("comments", { comments: [...], userNameMap, options }) の形で渡してくる。
+// 念のため、配列や 1 件だけの形で来ても拾う
 function collect(args) {
   const out = [];
   const walk = (v) => {
     if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object" && v.data && typeof v.data === "object") out.push(v);
+    else if (v && typeof v === "object") {
+      if (Array.isArray(v.comments)) walk(v.comments);
+      else if (v.data && typeof v.data === "object") out.push(v);
+    }
   };
   args.forEach(walk);
   return out;
@@ -62,7 +66,7 @@ function send(list) {
 const plugin = {
   name: "SortieTicket ウェルカム連携",
   uid: "sortieticket-welcome",
-  version: "0.1.0",
+  version: "0.1.1",
   author: "babuchandayo",
   permissions: ["comments"],
   defaultState: {},

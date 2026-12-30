@@ -5,7 +5,7 @@
 //
 // わんコメの型定義（OneSDK）には値の説明がないため、次の対応は名前からの推測（実際の配信で受け取った値で確かめる）:
 //   YouTube giftType: subscribe=新規加入 / milestonechat=継続 / sponsorgift=ギフトを贈った / giftreceived=ギフトを受け取った
-//   共通 isFirstTime=その配信者のところで初めてのコメント / isRepeater=再訪
+//   共通 isFirstTime=この配信で最初のコメント / isRepeater=前にも来たことがある（再訪の人は両方付く。2026-12-30 実配信で確認）
 // Twitch の subType（sub / resub / subgift / submysterygift / giftpaidupgrade / anongiftpaidupgrade）は IRC の値と明記されている。
 
 const { IMAGE_RE } = require("./promo");
@@ -151,7 +151,9 @@ function classify(ev, welcome, seen) {
   if (seen.has(key)) return null;
   seen.add(key);
   const regular = welcome.regulars.some((r) => { const n = normName(r); return n && [ev.name, ev.screenName, ev.displayName].some((x) => x && normName(x) === n); });
-  if (ev.isFirstTime && !regular) return { kind: "first", labelKey: "first", name: shownName, count: 0 };
+  // わんコメの印は「初コメ（isFirstTime）＝この配信で最初のコメント」「再訪（isRepeater）＝前にも来たことがある」で、
+  // 再訪の人は初コメの印も同時に付く（2026-12-30 実配信で確認）。なので初見は「初コメで、再訪の印がない人」
+  if (ev.isFirstTime && !ev.isRepeater && !regular) return { kind: "first", labelKey: "first", name: shownName, count: 0 };
   if (welcome.settings.backRule === "flag" && !ev.isRepeater && !regular) return null;
   return { kind: "back", labelKey: "back", name: shownName, count: 0 };
 }

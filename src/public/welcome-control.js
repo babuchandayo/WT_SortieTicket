@@ -47,6 +47,12 @@
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     receive(d);
   });
+  // 最初の状態は自分でも取りに行く（このファイルの読み込みが遅いと、つないだ直後に届く状態を取りこぼすため）
+  (function load(tries) {
+    fetch("/api/welcome").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { if (!W) receive(d); })
+      .catch(function () { if (!W && tries < 20) setTimeout(function () { load(tries + 1); }, 1000); });
+  })(0);
   es.addEventListener("welcome-show", function (ev) {
     var it; try { it = JSON.parse(ev.data); } catch (e) { return; }
     try { $("wlPreview").contentWindow.postMessage({ type: "welcome-show", item: it }, location.origin); } catch (e) {}

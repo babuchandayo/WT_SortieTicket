@@ -48,6 +48,14 @@
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     receive(d);
   });
+  // 接続は操作画面の本体が先に作っているので、つないだ直後に届く最初の状態は、このファイルの読み込みが遅いと取りこぼす。
+  // 最初の状態は自分で取りに行く（届かないとマスもマス数も空のまま止まる）
+  function load(tries) {
+    fetch("/api/bingo").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { if (!bingo) receive(d); })
+      .catch(function () { if (!bingo && tries < 20) setTimeout(function () { load(tries + 1); }, 1000); });
+  }
+  load(0);
 
   // ---- 表示 ----
   function showPreview() {

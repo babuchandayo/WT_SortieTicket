@@ -51,6 +51,12 @@
     if (teams && inflight > 0) { teams.settings.visible = d.teams.settings.visible; drawTop(); showPreview(); }
     receive(d);
   });
+  // 最初の状態は自分でも取りに行く（このファイルの読み込みが遅いと、つないだ直後に届く状態を取りこぼすため）
+  (function load(tries) {
+    fetch("/api/teams").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { if (!teams) receive(d); })
+      .catch(function () { if (!teams && tries < 20) setTimeout(function () { load(tries + 1); }, 1000); });
+  })(0);
 
   // ---- 表示 ----
   function byTeam(t) { return teams.members.filter(function (m) { return m.team === t; }); }

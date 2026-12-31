@@ -52,6 +52,12 @@
     var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
     receive(d);
   });
+  // 最初の状態は自分でも取りに行く（このファイルの読み込みが遅いと、つないだ直後に届く状態を取りこぼすため）
+  (function load(tries) {
+    fetch("/api/gallery").then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { if (!gallery) receive(d); })
+      .catch(function () { if (!gallery && tries < 20) setTimeout(function () { load(tries + 1); }, 1000); });
+  })(0);
 
   function idx() { return gallery ? gallery.items.findIndex(function (it) { return it.id === gallery.current; }) : -1; }
   function render() {

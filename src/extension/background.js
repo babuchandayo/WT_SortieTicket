@@ -19,7 +19,8 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       const r = await fetch("http://127.0.0.1:" + p + "/api/subs/reading", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ count: msg.count }),
+        // 数を読めたページの URL も送る（アプリの「登録者数のページ」欄に自動で入る）
+        body: JSON.stringify({ count: msg.count, url: sender.url }),
       });
       ok = r.ok;
       if (!ok) error = "SortieTicket が受け付けませんでした（" + r.status + "）";
